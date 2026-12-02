@@ -62,10 +62,10 @@ export const headToBytes = (head: BlobHead): Uint8Array =>
     JSON.stringify({ gen: head.gen, count: head.count, size: head.size, chunk: head.chunk }),
   );
 
-/** The head from its plain bytes; undefined for anything that is not a consistent head. */
 /** Largest plain blob a head may announce (2^40 bytes); beyond it the head is refused as damaged. */
 export const MAX_BLOB_SIZE = 2 ** 40;
 
+/** The head from its plain bytes; undefined for anything that is not a consistent head. */
 export function headFromBytes(bytes: Uint8Array): BlobHead | undefined {
   let value: unknown;
   try {

@@ -12,7 +12,7 @@ auf einem Gerät prüfbar ist:
   ohne Nutzung löscht Safari den Speicher (Daten und Schlüssel gehen zusammen verloren).
 - Die Passwort-Ableitung dauert auf einem Handy etwa eine Sekunde.
 - Nach 5 Minuten im Hintergrund verlangt die App wieder das Passwort (Neuladen).
-- „Neu beginnen“: Rückfrage erscheint, danach lädt die Seite neu und ist leer.
+- „Neu beginnen“: die zweistufige Rückfrage erscheint auf der Seite (Ja/Nein, kein Browser-Dialog), danach lädt die Seite neu und ist leer.
 
 Die Testfälle stehen unten. Sie laufen in einer Beispiel-App, die das Paket einbindet; jede App, die
 das Paket nutzt, wiederholt sie nach der Einbindung auf einem Gerät, nur mit erfundenen Daten.
@@ -81,17 +81,17 @@ Notizen: ______________________________
 **Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
 Notizen: ______________________________
 
-### T5 „Neu beginnen“ mit Rückfrage
+### T5 „Neu beginnen“ mit Rückfrage (zweistufig auf der Seite)
 
 **Voraussetzung:** Gesperrte App (Passwort „vergessen“) mit Testdaten.
 
 **Schritte:**
 
 1. Auf dem Sperrbildschirm „Neu beginnen“ tippen.
-2. Rückfrage mit „Abbrechen“ beantworten.
-3. Erneut tippen und die Rückfrage bestätigen.
+2. Auf der Seite erscheint die Frage mit zwei Schaltflächen (Standardtexte „Yes, discard it“ und „No, keep it“); „No, keep it“ tippen.
+3. Erneut „Neu beginnen“ tippen und „Yes, discard it“ tippen.
 
-**Erwartung:** Abbrechen ändert nichts (Sperrbildschirm bleibt, Daten unberührt). Bestätigen: Seite lädt neu, App ist leer und ohne Passwort offen, Testdaten und Blobs sind weg. Dasselbe vom Fehlerbildschirm aus prüfen, falls erreichbar.
+**Erwartung:** „No, keep it“ ändert nichts (Sperrbildschirm mit dem Button „Neu beginnen“ bleibt, Daten unberührt). „Yes, discard it“: Seite lädt neu, App ist leer und ohne Passwort offen, Testdaten und Blobs sind weg. Dasselbe vom Fehlerbildschirm aus prüfen, falls erreichbar.
 
 **Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
 Notizen: ______________________________

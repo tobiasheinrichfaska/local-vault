@@ -1,24 +1,24 @@
 # Critical User Paths — local-vault
 
 **Purpose:** Core workflows that must not break. Audit validates these end-to-end.
-Status 2026-11-21: the logic and the first render are covered by tests; the browser parts only on a device.
+Status 2026-12-02: the logic, the first render and the gate's behaviour in a DOM (happy-dom, `tests/ui/gate-dom.test.tsx`) are covered by tests; what needs a real browser only on a device.
 
 - [ ] **First start opens without a password** — keys are made, the app shows, no error
-  Test: `tests/io/vault.test.ts` (starting the vault); gate render: `tests/ui/vault-gate.test.tsx` (opening message only; UI after start: only logic, UI test open)
+  Test: `tests/io/vault.test.ts` (starting the vault); gate render: `tests/ui/vault-gate.test.tsx` (opening message only); the gate after start: `tests/ui/gate-dom.test.tsx`
 - [ ] **Data is stored only encrypted** — nothing readable in localStorage, a plain value is never read
   Test: `tests/io/vault.test.ts`, `tests/logic/vault.test.ts` (encrypted slots)
 - [ ] **Data survives a restart** — written, reloaded, there again
   Test: `tests/io/vault.test.ts`, `tests/io/indexeddb.test.ts` (whole vault after a new page load); reload on a real device: `manual_tests/`
 - [ ] **Turn the app lock on, change the password, turn it off** — the data stays untouched
-  Test: `tests/io/vault.test.ts` (the app lock), `tests/logic/vault.test.ts` (lock on, new password, lock off); the settings card: only logic, UI test open
+  Test: `tests/io/vault.test.ts` (the app lock), `tests/logic/vault.test.ts` (lock on, new password, lock off); the settings card (field marking, ids): `tests/ui/gate-dom.test.tsx`
 - [ ] **A wrong password is refused, the right one opens**
-  Test: `tests/io/vault.test.ts` (opens only with the right password), `tests/logic/vault.test.ts`; the gate's wrong-password display: only logic, UI test open
+  Test: `tests/io/vault.test.ts` (opens only with the right password), `tests/logic/vault.test.ts`; the gate's wrong-password display (error, marked field, emptied field, user mode login): `tests/ui/gate-dom.test.tsx`
 - [ ] **The app locks again after 5 minutes in the background** — by reloading
-  Test: `tests/logic/vault.test.ts` (`shouldRelock`), `tests/io/vault.test.ts` (`lockNow`); the `visibilitychange` wiring: only logic, UI test open; device: `manual_tests/`
+  Test: `tests/logic/vault.test.ts` (`shouldRelock`), `tests/io/vault.test.ts` (`lockNow`); the `visibilitychange` wiring (not before 5 minutes, at 5; fake clock): `tests/ui/gate-dom.test.tsx`; device: `manual_tests/`
 - [ ] **An unreadable slot is never overwritten** — the gate shows the reason, "start anew" is the only way out
-  Test: `tests/io/vault.test.ts` (when something is wrong); the gate's error screen: only logic, UI test open
+  Test: `tests/io/vault.test.ts` (when something is wrong); the gate's error screen and the two-step "Start anew": `tests/ui/gate-dom.test.tsx`
 - [ ] **A storage error reaches the user** — through `onError`, never silent
-  Test: `tests/io/vault.test.ts` (error after the fact, refused write); the banner in the gate: only logic, UI test open
+  Test: `tests/io/vault.test.ts` (error after the fact, refused write); the banner in the gate: `tests/ui/gate-dom.test.tsx`
 - [ ] **No app words and no app data inside the package** — guard test
   Test: `tests/ui/coupling.test.ts`
 

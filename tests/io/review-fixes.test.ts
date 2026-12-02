@@ -70,6 +70,8 @@ describe('I2/L2: the app lock', () => {
     const stored = await env.readBundle();
     const refusal = await b.setLock('second password', undefined, R);
     expect(refusal).toMatch(/elsewhere|reload/i);
+    expect(refusal).toMatch(/app lock/i);
+    expect(refusal).not.toMatch(/users/i); // neutral text, not the users-mode one
     expect(await env.readBundle()).toEqual(stored);
     const late = device(env);
     expect((await late.startVault()).kind).toBe('locked');

@@ -99,7 +99,7 @@ The German strings of the original now belong to the app (its `VAULT_TEXTS`). Fi
 `notSavedUnreadable`, `notSaved(reason)`, `dataUnreadable`, `keyDamaged`, `keyMismatch`,
 `storageUnreachable(reason)`, `wrongCurrentPassword`, `passwordTooShort(min)`, `passwordsDiffer`,
 `indexedDbUnavailable`, `vaultUnreachable`, `vaultNotStored`, `vaultBlocked`, `invalidRounds(min, max)`,
-`ringChanged`; users mode: `userLabel`, `setupTitle`, `setupInfo`, `setupButton`, `loginButton`, `wrongLogin`
+`ringChanged`, `lockChangedElsewhere`, `startAnewYes`, `startAnewNo`; users mode: `userLabel`, `setupTitle`, `setupInfo`, `setupButton`, `loginButton`, `wrongLogin`
 (gate) and `notUsersMode`, `notDeviceMode`, `alreadySetUp`, `invalidUser`, `userExists`, `unknownUser`,
 `cannotRemoveSelf`, `lastUser`, `entryUnreadable` (returned messages).
 

@@ -13,7 +13,7 @@ that opens the vault before the app and locks again after 5 minutes in the backg
 card for the app lock. Extracted 2026-11-21 from the web app where it originated, so that several
 apps can share one implementation. **Status (2026-11-21): ported with an English API and an instance
 API (`createVault`), users mode (key ring) and blobs on `main`, review fixes 2026-11-22 (concurrent
-tabs, PBKDF2 round limits, quota errors), `close()`, `sweepBlobs()`, `onExternalChange`, empty `slots` (2026-11-22), 298 tests, blobs in blocks (W4), audit wave 2026-12-02; consumed by no app from a Git tag yet, not published to npm.** Old →
+tabs, PBKDF2 round limits, quota errors), `close()`, `sweepBlobs()`, `onExternalChange`, empty `slots` (2026-11-22), 313 tests, blobs in blocks (W4), audit waves 2026-12-02; consumed by no app from a Git tag yet, not published to npm.** Old →
 new names: [`docs/api-mapping.md`](docs/api-mapping.md).
 
 **Platform:** web (IndexedDB, localStorage, Web Crypto; not for React Native native builds)
@@ -57,7 +57,7 @@ data and no app words. Public entry: `src/index.ts`.
 | `src/logic/blobs.ts` | Blobs in blocks, pure: `DEFAULT_BLOB_CHUNK` (2 MiB), `MAX_BLOB_CHUNK`, `checkChunkSize`, block keys (`~<name>#<gen>#<i>`, `CHUNK_MARK`), the authenticated data (`chunkSlot`, `headSlot`, `legacySlot`), the head (`BlobHead`, `headToBytes`/`headFromBytes`) |
 | `src/io/environment.ts` | `VaultEnvironment` (slots in localStorage; keys and blobs in IndexedDB `<prefix>-vault`, version 2; blob records `readBlob`/`writeBlob`/`removeBlob(s)`/`listBlobKeys`/`listBlobHeads`/`clearBlobs`; optional `blobLock` = Web Lock `<prefix>-vault-blobs` / `RwLock`, optional `signal` = `BroadcastChannel` `<prefix>-vault` / in memory), `browserEnvironment(prefix)`, `memoryEnvironment()`, `guardEnvironment` |
 | `src/ui/VaultGate.tsx`, `LockSettings.tsx`, `parts.tsx` | The gate, the lock settings card, shared pieces |
-| `tests/logic/`, `tests/io/`, `tests/ui/` | Unit tests (crypto, vault rules, config/prefix, two instances), `renderToString` smoke tests, coupling guard (no app words, no foreign imports) |
+| `tests/logic/`, `tests/io/`, `tests/ui/` | Unit tests (crypto, vault rules, config/prefix, two instances), `renderToString` smoke tests, DOM behaviour tests (happy-dom), coupling guard (no app words, no foreign imports) |
 | `scripts/fix-declarations.mjs` | Rewrites `.ts`/`.tsx` imports in the emitted `.d.ts` files |
 | `package.json`, `tsconfig.json`, `tsconfig.build.json`, `vitest.config.ts`, `.prettierrc.json`, `.prettierignore` | Toolchain (`"private": true` against an accidental npm publish; `prepare` builds `dist/` for Git installs) |
 | `.github/workflows/tests.yml` | Check "Tests": typecheck, format, tests, build, declaration check |
@@ -85,7 +85,7 @@ defaults.
 ```bash
 npm install
 npm run typecheck
-npm test            # 298 tests on 2026-12-02; io includes fake-indexeddb
+npm test            # 313 tests on 2026-12-02; io includes fake-indexeddb; UI behaviour tests (tests/ui/gate-dom.test.tsx) use happy-dom + @testing-library/react per file comment
 npm run format:check
 npm run build
 ```
@@ -96,8 +96,7 @@ npm run build
   environment): that IndexedDB and the device key survive a reload, that a `CryptoKey` can be stored
   in IndexedDB on iOS Safari and as a home-screen app, that Safari clears the storage after 7 days
   without use (data and key are then gone together; "start anew" or a new install), the real PBKDF2
-  time on a phone (about a second), the `visibilitychange` re-lock, and the `confirm()` and reload
-  behaviour of "start anew". Each consuming app repeats the device tests.
+  time on a phone (about a second), the real page reload after "start anew" or `lockNow` (the `visibilitychange` re-lock and the on-page two-step "start anew" question are tested in the DOM with a stubbed reload). Each consuming app repeats the device tests.
 - **Blobs (2026-11-21):** tested against `fake-indexeddb` and in memory, not in a real browser (quota
   errors on iOS Safari, the upgrade with a second tab still open on version 1, large writes on a phone).
   They are not held in memory and have no overwrite guard: a blob under an unopenable piece is replaced
@@ -107,7 +106,7 @@ npm run build
   a stored blob keeps its own). Memory, besides the given bytes: `putBytes` about 3 blocks, `getBytes` the
   result plus about 3 blocks — but the result is assembled whole, so a 300 MB file still needs 300 MB (use
   `getBytesChunks` to take it block by block; it checks each block and throws at the first bad or missing
-  one, so the consumer must drop what it took before; it is not serialised with a write to the same name).
+  one, so the consumer must drop what it took before; it is not serialised with a write to the same name; note that it stops with an error once the vault is closed).
   `putBytes` still needs the whole input as one `Uint8Array` (no streaming write: the block count is part of
   the authenticated data and the head is written last). While writing, old and new content are in the storage
   at once (up to 2× the blob). A write is atomic, an interrupted one (tab closed) leaves orphan blocks without
@@ -115,8 +114,7 @@ npm run build
   `sweepBlobs()` (call it at the start; it takes an exclusive lock that blob writes hold shared — a Web
   Lock `<prefix>-vault-blobs`, so other tabs are covered; in a browser without Web Locks, or an
   environment without `blobLock`, only this instance's writes are, so sweep there only while no other tab
-  is open); until then they take room. Calls on one name are serialised per vault instance, not across tabs (see "One tab
-  per app"). Each block is its own IndexedDB transaction on a freshly opened connection (about 100 for
+  is open); until then they take room. Calls on one name are serialised per vault instance and, where Web Locks exist, across tabs (Web Lock `<prefix>-vault-blob:<name>`; otherwise per instance only; see "One tab per app"). Each block is its own IndexedDB transaction on a freshly opened connection (about 100 for
   200 MB): slower than one big put, not measured. Old one-piece blobs are listed by reading them whole
   (`listBytesInfo`) until they are replaced. A rollback to an older complete state (old head + its blocks
   put back) is not detected; the data key is the only authenticity anchor. New-format heads read as unopenable
@@ -135,6 +133,8 @@ npm run build
 - **PBKDF2 rounds (2026-11-22):** a stored entry or bundle with fewer than `minRounds` (default 100 000) or more than 3 000 000 rounds is refused as damaged. Entries made by an earlier version of this package with a custom lower count (tests) become unreadable unless the app sets `minRounds`; the standard 600 000 stays readable.
 - **User names (2026-11-22):** new names are stored NFC-normalised and compared normalised; an entry already stored under a non-NFC spelling keeps it (the name is authenticated data of the entry, so it cannot be rewritten) and is found by either spelling.
 - **Quota (2026-11-22):** a full storage reaches the app as `error.cause` of a rejected `putBytes` (`isQuotaError`); slot writes still report through `onError` as a text only. Large blobs are cut into blocks (W4, closed 2026-11-22, see Blobs).
+- **`close()` waits (2026-12-02):** `close()` waits for a running key-ring/lock change and for pending writes; if IndexedDB hangs, `close()` hangs too (no timeout: abandoning it could let a late change land after closing).
+- **Behaviour changes of the 2026-12-02 audit (semver-relevant):** `setLock` now refuses passwords under 6 characters; a users ring that holds the same name twice (NFC/NFD) is refused as damaged; `getBytes`/`getBytesChunks` fail once the vault is closed; `rewrap` in device mode refuses (text `lockChangedElsewhere`) if another tab changed the bundle; "start anew" asks on the page (texts `startAnewYes`/`startAnewNo`) instead of `window.confirm`.
 - **Not consumed by any app from a Git tag yet**; not published to npm; no tag.
 - The prefix is part of the encrypted data: changing it makes old data unreadable.
 - The re-lock after 5 minutes (`LOCK_AFTER_MINUTES`) is fixed, not configurable.

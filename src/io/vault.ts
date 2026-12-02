@@ -487,7 +487,8 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
           }
           return next;
         });
-        if (!result.written) return changed ? texts.ringChanged : texts.notSaved(texts.notStarted);
+        if (!result.written)
+          return changed ? texts.lockChangedElsewhere : texts.notSaved(texts.notStarted);
       } catch (error) {
         return texts.notSaved(message(error));
       }

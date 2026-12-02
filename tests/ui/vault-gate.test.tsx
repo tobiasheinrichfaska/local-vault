@@ -105,6 +105,5 @@ describe('accessibility pieces', () => {
   });
 });
 
-// Not covered here (renderToString cannot click or wait): the error banner of the open gate holds no
-// nested role="alert"; LockSettings clears the success text when a new password is refused. Both need
-// a DOM test (see manual_tests/).
+// Clicks, typing, errors and timers are tested in `gate-dom.test.tsx` (happy-dom); this file only
+// renders to a string.

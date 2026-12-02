@@ -59,6 +59,18 @@ describe('starting the vault', () => {
     expect(() => vault.writeSlot('data', '{}')).toThrow(/not open/);
   });
 
+  it('starting again while open keeps a value that is still waiting to be written', async () => {
+    const env = memoryEnvironment();
+    const vault = make(env);
+    await vault.startVault();
+    vault.writeSlot('data', '{"amount":7}'); // no await: still waiting, not yet sealed
+    expect(await vault.startVault()).toEqual({ kind: 'open' });
+    expect(vault.readSlot('data')).toBe('{"amount":7}');
+    const again = make(env);
+    await again.startVault();
+    expect(again.readSlot('data')).toBe('{"amount":7}');
+  });
+
   it('a damaged key bundle is an error, not a fresh start over the data', async () => {
     const env = memoryEnvironment();
     await env.writeBundle({ m: 'app-vault-bundle:1', kind: 'nonsense' } as never);
