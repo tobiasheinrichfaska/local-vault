@@ -1,6 +1,6 @@
 // Before the app: the vault opens. With the app lock on, the password first; after some minutes
 // in the background the page locks again — by reloading, so nothing opened stays in memory.
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { VaultTexts } from '../logic/texts.ts';
 import { checkPassword, shouldRelock } from '../logic/vault.ts';
 import type { StartResult, Vault } from '../io/vault.ts';
@@ -31,15 +31,33 @@ function StartAnew({
 }) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
+  const questionId = useId();
+  const startRef = useRef<HTMLButtonElement>(null);
+  const noRef = useRef<HTMLButtonElement>(null);
+  const wasAsking = useRef(false);
+  // Focus follows the step: to the safe answer ("No") when the question appears, back to the start
+  // button when it is withdrawn (not on the first render).
+  useEffect(() => {
+    if (asking) noRef.current?.focus();
+    else if (wasAsking.current) startRef.current?.focus();
+    wasAsking.current = asking;
+  }, [asking]);
   if (!asking)
     return (
-      <button type="button" style={ui.button} onClick={() => setAsking(true)}>
+      <button ref={startRef} type="button" style={ui.button} onClick={() => setAsking(true)}>
         {texts.startAnewButton}
       </button>
     );
   return (
-    <div role="group" aria-label={texts.startAnewButton}>
-      <p role="alert" style={ui.error}>
+    <div
+      role="alertdialog"
+      aria-label={texts.startAnewButton}
+      aria-describedby={questionId}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !busy) setAsking(false);
+      }}
+    >
+      <p id={questionId} style={ui.error}>
         {question}
       </p>
       <button
@@ -60,7 +78,13 @@ function StartAnew({
       >
         {texts.startAnewYes}
       </button>
-      <button type="button" style={ui.button} disabled={busy} onClick={() => setAsking(false)}>
+      <button
+        ref={noRef}
+        type="button"
+        style={ui.button}
+        disabled={busy}
+        onClick={() => setAsking(false)}
+      >
         {texts.startAnewNo}
       </button>
     </div>
@@ -139,8 +163,10 @@ function UserSetup({
   const [password, setPassword] = useState('');
   const [repeated, setRepeated] = useState('');
   const [problem, setProblem] = useState<string | undefined>();
-  // which field the problem belongs to (only that one is marked invalid)
-  const [problemField, setProblemField] = useState<'user' | 'password' | 'repeat'>('password');
+  // which field the problem belongs to (only that one is marked invalid; none for storage errors etc.)
+  const [problemField, setProblemField] = useState<'user' | 'password' | 'repeat' | undefined>(
+    'password',
+  );
   const [busy, setBusy] = useState(false);
   const errorId = useId();
   return (
@@ -157,7 +183,8 @@ function UserSetup({
           setBusy(true);
           setProblem(undefined);
           const fail = (text: string) => {
-            setProblemField('user');
+            // only a refused user name belongs to the user field; other failures belong to no field
+            setProblemField(text === texts.invalidUser ? 'user' : undefined);
             setProblem(text);
           };
           vault

@@ -97,6 +97,28 @@ describe('gate: locked (device mode)', () => {
     expect((await after.startVault()).kind).toBe('open');
   });
 
+  it('"Start anew": focus goes to "No", Escape and "No" give it back to the start button; one alertdialog, no extra alert', async () => {
+    const env = await lockedEnv();
+    gate(createVault(CONFIG, env));
+    await screen.findByText('Locked');
+    fireEvent.click(screen.getByRole('button', { name: 'Start anew' }));
+    const no = screen.getByRole('button', { name: 'No, keep it' });
+    expect(document.activeElement).toBe(no);
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog.getAttribute('aria-label')).toBe('Start anew');
+    expect(dialog.getAttribute('aria-describedby')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.keyDown(no, { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start anew' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start anew' }));
+    fireEvent.click(screen.getByRole('button', { name: 'No, keep it' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start anew' }));
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it('the questions and buttons of the confirmation can be replaced by the app', async () => {
     const env = await lockedEnv();
     render(
@@ -218,6 +240,20 @@ describe('gate: users mode', () => {
     await screen.findByText(/user name is not valid/);
     expect(screen.getByLabelText('User').getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByLabelText('Password').getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('setup: a failure that is not about the user name (storage) marks no field', async () => {
+    const vault = createVault(USERS, memoryEnvironment());
+    vi.spyOn(vault, 'setupFirstUser').mockResolvedValue({ kind: 'error', error: 'disk gone' });
+    gate(vault);
+    await screen.findByText('Set up', { selector: 'h2' });
+    type('User', 'anna');
+    type('Password', 'long enough');
+    type('Repeat password', 'long enough');
+    fireEvent.click(screen.getByRole('button', { name: 'Set up' }));
+    await screen.findByText('disk gone');
+    for (const label of ['User', 'Password', 'Repeat password'])
+      expect(screen.getByLabelText(label).getAttribute('aria-invalid')).toBeNull();
   });
 
   it('setup with valid entries opens the app; the next start asks for the login', async () => {
