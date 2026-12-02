@@ -99,7 +99,7 @@ The German strings of the original now belong to the app (its `VAULT_TEXTS`). Fi
 `notSavedUnreadable`, `notSaved(reason)`, `dataUnreadable`, `keyDamaged`, `keyMismatch`,
 `storageUnreachable(reason)`, `wrongCurrentPassword`, `passwordTooShort(min)`, `passwordsDiffer`,
 `indexedDbUnavailable`, `vaultUnreachable`, `vaultNotStored`, `vaultBlocked`, `invalidRounds(min, max)`,
-`ringChanged`; users mode: `userLabel`, `setupTitle`, `setupInfo`, `setupButton`, `loginButton`, `wrongLogin`
+`ringChanged`, `lockChangedElsewhere`, `startAnewYes`, `startAnewNo`; users mode: `userLabel`, `setupTitle`, `setupInfo`, `setupButton`, `loginButton`, `wrongLogin`
 (gate) and `notUsersMode`, `notDeviceMode`, `alreadySetUp`, `invalidUser`, `userExists`, `unknownUser`,
 `cannotRemoveSelf`, `lastUser`, `entryUnreadable` (returned messages).
 
@@ -115,7 +115,9 @@ The German strings of the original now belong to the app (its `VAULT_TEXTS`). Fi
 - **Users mode:** `config.mode` (`'device'` default, `'users'`), `StartResult` kind `setup`, and
   on `Vault` `setupFirstUser`, `loginUser`, `currentUser`, `users`, `addUser`, `removeUser`,
   `changeUserPassphrase`, `userEntry`, `joinWithEntry`; crypto pieces `createUserEntry`,
-  `openUserEntry`, `parseUsersBundle`, `userEntryToText`/`userEntryFromText` (`logic/vault.ts`).
+  `openUserEntry`, `parseUsersBundle`, `userEntryToText`/`userEntryFromText`, `isUserName` (type guard for a
+  valid user name), `usersBundle(prefix, entries)` (builds the stored key ring), and the types `UserEntry`
+  (one user's wrapped entry) and `UsersBundle` (the stored ring) (`logic/vault.ts`).
 - **Concurrency and rounds (review fixes):** a ring change is made on what is stored at that moment
   (`VaultEnvironment.updateBundle`, so a custom environment must provide it: compare and replace in one
   step) and a first start puts its key only where none is stored. `config.minRounds` (default 100 000)
@@ -123,4 +125,5 @@ The German strings of the original now belong to the app (its `VAULT_TEXTS`). Fi
   last argument (`minRounds`), `parseBundle`, `parseUsersBundle` and `userEntryFromText` too. User names
   are stored NFC-normalised; `sameUser` compares two typed names. `vault.listBytesInfo(prefix?)` gives
   `{ name, size }`, a failed `putBytes` keeps the browser's error as `error.cause`, `isQuotaError`,
-  `storageEstimate` and `requestPersistence` live in `io/storage.ts`.
+  `storageEstimate` and `requestPersistence` live in `io/storage.ts`, with the types `StorageEstimate`
+  (`{ usage?, quota? }`) and `StorageNavigator` (the part of `navigator` they use, replaceable in tests).

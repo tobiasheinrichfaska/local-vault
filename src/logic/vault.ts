@@ -32,7 +32,8 @@ const additional = (prefix: string, slot: string) => utf8(`${envelope(prefix)}|$
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const isB64 = (v: unknown, min = 1): v is string =>
-  typeof v === 'string' && v.length >= min && /^[A-Za-z0-9_-]+$/.test(v);
+  // a length of 1 mod 4 cannot be base64 (decoding would throw): such a piece is invalid, not an error
+  typeof v === 'string' && v.length >= min && v.length % 4 !== 1 && /^[A-Za-z0-9_-]+$/.test(v);
 
 /** The device key: never leaves the browser, also wraps the data key. */
 export function createDeviceKey(): Promise<CryptoKey> {
@@ -411,7 +412,7 @@ export function parseUsersBundle(
   const entries: UserEntry[] = [];
   for (const e of raw.entries) {
     const entry = entryFrom(e, minRounds);
-    if (!entry || entries.some((x) => x.user === entry.user)) return undefined;
+    if (!entry || entries.some((x) => sameUser(x.user, entry.user))) return undefined;
     entries.push(entry);
   }
   return entries.length > 0 ? { m: usersMarker(prefix), kind: 'users', entries } : undefined;
@@ -446,5 +447,9 @@ export function userEntryFromText(
 export const LOCK_AFTER_MINUTES = 5;
 
 export function shouldRelock(hiddenSince: number | undefined, now: number): boolean {
-  return hiddenSince !== undefined && now - hiddenSince >= LOCK_AFTER_MINUTES * 60_000;
+  if (hiddenSince === undefined) return false;
+  const away = now - hiddenSince;
+  // a clock that went backwards or a time that is not a number: lock, never stay open
+  if (!(away >= 0)) return true;
+  return away >= LOCK_AFTER_MINUTES * 60_000;
 }

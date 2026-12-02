@@ -18,10 +18,13 @@
     "react-dom": "^19.2.6"
   },
   "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/node": "^24",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "fake-indexeddb": "^6.2.8",
+    "happy-dom": "^21.0.4",
     "prettier": "^3.9.10",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",

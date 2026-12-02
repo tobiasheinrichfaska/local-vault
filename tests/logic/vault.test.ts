@@ -11,8 +11,11 @@ import {
   openBundle,
   openText,
   parseBundle,
+  parseUsersBundle,
   sealText,
   shouldRelock,
+  userEntryFromText,
+  usersBundle,
 } from '../../src/logic/vault.ts';
 
 const defined = <T>(x: T | undefined): T => {
@@ -190,5 +193,54 @@ describe('password and locking again', () => {
     expect(shouldRelock(undefined, 10 * ms)).toBe(false);
     expect(shouldRelock(1000, 1000 + ms - 1)).toBe(false);
     expect(shouldRelock(1000, 1000 + ms)).toBe(true);
+  });
+
+  it('locks when the clock went backwards or a time is not a number', () => {
+    expect(shouldRelock(5000, 1000)).toBe(true);
+    expect(shouldRelock(Number.NaN, 1000)).toBe(true);
+    expect(shouldRelock(1000, Number.NaN)).toBe(true);
+  });
+});
+
+describe('undecodable base64url never throws', () => {
+  const bad = 'A'.repeat(17); // right alphabet, impossible length (17 mod 4 = 1)
+
+  it('a sealed piece with such an iv is not sealed and not opened', async () => {
+    const k = await createDataKey();
+    const raw = JSON.parse(await sealText(P, k, 'p', 'x')) as object;
+    const broken = JSON.stringify({ ...raw, iv: bad });
+    expect(() => isSealed(P, broken)).not.toThrow();
+    expect(isSealed(P, broken)).toBe(false);
+    expect(await openText(P, k, 'p', broken)).toBeUndefined();
+  });
+
+  it('bundles and user entries with such pieces are refused by the parsers', async () => {
+    const device = await createDeviceKey();
+    const data = await createDataKey();
+    const b = await bundleWithoutLock(P, device, data);
+    expect(() => parseBundle(P, { ...b, iv: bad })).not.toThrow();
+    expect(parseBundle(P, { ...b, iv: bad })).toBeUndefined();
+    const entry = {
+      user: 'anna',
+      rounds: 600_000,
+      salt: 'A'.repeat(22),
+      iv: 'A'.repeat(16),
+      ct: 'A'.repeat(22),
+    };
+    expect(parseUsersBundle(P, usersBundle(P, [entry]))).toBeDefined();
+    expect(parseUsersBundle(P, usersBundle(P, [{ ...entry, iv: bad }]))).toBeUndefined();
+    const text = JSON.stringify({ m: `${P}-vault-users:1`, ...entry, iv: bad });
+    expect(userEntryFromText(P, text)).toBeUndefined();
+  });
+});
+
+describe('users ring duplicates', () => {
+  it('one name composed and decomposed is a duplicate', () => {
+    const e = { rounds: 600_000, salt: 'A'.repeat(22), iv: 'A'.repeat(16), ct: 'A'.repeat(22) };
+    const nfc = { ...e, user: 'Ren\u00e9' };
+    const nfd = { ...e, user: 'Rene\u0301' };
+    expect(nfc.user).not.toBe(nfd.user);
+    expect(parseUsersBundle(P, usersBundle(P, [nfc, nfd]))).toBeUndefined();
+    expect(parseUsersBundle(P, usersBundle(P, [nfc, { ...e, user: 'bob' }]))).toBeDefined();
   });
 });

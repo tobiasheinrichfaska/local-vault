@@ -15,6 +15,8 @@ export interface VaultTexts {
   forgottenHint: string;
   startAnewButton: string;
   startAnewConfirmLocked: string;
+  startAnewYes: string;
+  startAnewNo: string;
   errorTitle: string;
   errorHint: string;
   startAnewConfirmError: string;
@@ -63,6 +65,7 @@ export interface VaultTexts {
   vaultBlocked: string;
   invalidRounds: (min: number, max: number) => string;
   ringChanged: string;
+  lockChangedElsewhere: string;
   notUsersMode: string;
   notDeviceMode: string;
   alreadySetUp: string;
@@ -88,6 +91,8 @@ export const DEFAULT_TEXTS: VaultTexts = {
     'discards it and sets the device up again. Whatever was only on this device is lost.',
   startAnewButton: 'Start anew',
   startAnewConfirmLocked: 'Discard all data on this device and set it up again?',
+  startAnewYes: 'Yes, discard it',
+  startAnewNo: 'No, keep it',
   errorTitle: 'Data not opened',
   errorHint:
     'The data stays as it is. Only once it is given up: "Start anew" discards it and sets the ' +
@@ -143,6 +148,7 @@ export const DEFAULT_TEXTS: VaultTexts = {
     'The storage is in use by another tab or an older version of the app: close it and try again.',
   invalidRounds: (min, max) => `The number of rounds must be a whole number from ${min} to ${max}.`,
   ringChanged: 'The users were changed elsewhere meanwhile: reload and try again.',
+  lockChangedElsewhere: 'The app lock was changed elsewhere meanwhile: reload and try again.',
   notUsersMode: 'This vault has no users (it is not in users mode).',
   notDeviceMode: 'This vault is in users mode: there is no device lock to change.',
   alreadySetUp: 'The key ring is already set up.',
