@@ -48,7 +48,10 @@ function DeviceLockSettings({ vault, texts: override }: LockSettingsProps) {
 
   const setNewPassword = () => {
     const problem = checkPassword(password, repeated, texts);
-    if (problem) return setError(problem);
+    if (problem) {
+      setInfo(undefined);
+      return setError(problem);
+    }
     run(
       () => vault.setLock(password, lockOn ? current : undefined),
       lockOn ? texts.passwordChanged : texts.lockTurnedOn,
@@ -64,6 +67,8 @@ function DeviceLockSettings({ vault, texts: override }: LockSettingsProps) {
           value={current}
           onChange={setCurrent}
           autoComplete="current-password"
+          invalid={error !== undefined}
+          describedBy="vault-lock-error"
         />
       )}
       <PasswordField
@@ -71,12 +76,16 @@ function DeviceLockSettings({ vault, texts: override }: LockSettingsProps) {
         value={password}
         onChange={setPassword}
         autoComplete="new-password"
+        invalid={error !== undefined}
+        describedBy="vault-lock-error"
       />
       <PasswordField
         label={texts.repeatPassword}
         value={repeated}
         onChange={setRepeated}
         autoComplete="new-password"
+        invalid={error !== undefined}
+        describedBy="vault-lock-error"
       />
       <button type="button" style={ui.button} disabled={busy} onClick={setNewPassword}>
         {lockOn ? texts.changePasswordButton : texts.turnOnButton}
@@ -97,7 +106,7 @@ function DeviceLockSettings({ vault, texts: override }: LockSettingsProps) {
         </>
       )}
       {busy && <p style={ui.small}>{texts.busy}</p>}
-      {error && <ErrorLine>{error}</ErrorLine>}
+      {error && <ErrorLine id="vault-lock-error">{error}</ErrorLine>}
       {info && <p role="status">{info}</p>}
     </Card>
   );

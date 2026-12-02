@@ -80,12 +80,14 @@ function Unlock({
           onChange={setPassword}
           autoComplete="current-password"
           autoFocus
+          invalid={wrong}
+          describedBy="vault-gate-error"
         />
         <button type="submit" style={ui.button} disabled={busy || password === ''}>
           {busy ? texts.unlocking : texts.unlockButton}
         </button>
       </form>
-      {wrong && <ErrorLine>{texts.wrongPassword}</ErrorLine>}
+      {wrong && <ErrorLine id="vault-gate-error">{texts.wrongPassword}</ErrorLine>}
       <p style={ui.small}>{texts.forgottenHint}</p>
       <StartAnew
         vault={vault}
@@ -141,18 +143,22 @@ function UserSetup({
           value={password}
           onChange={setPassword}
           autoComplete="new-password"
+          invalid={problem !== undefined}
+          describedBy="vault-gate-error"
         />
         <PasswordField
           label={texts.repeatPassword}
           value={repeated}
           onChange={setRepeated}
           autoComplete="new-password"
+          invalid={problem !== undefined}
+          describedBy="vault-gate-error"
         />
         <button type="submit" style={ui.button} disabled={busy || user === '' || password === ''}>
           {busy ? texts.busy : texts.setupButton}
         </button>
       </form>
-      {problem && <ErrorLine>{problem}</ErrorLine>}
+      {problem && <ErrorLine id="vault-gate-error">{problem}</ErrorLine>}
     </Card>
   );
 }
@@ -198,6 +204,8 @@ function UserLogin({
           onChange={setUser}
           autoComplete="username"
           autoFocus={user === ''}
+          invalid={wrong}
+          describedBy="vault-gate-error"
         />
         <PasswordField
           label={texts.passwordLabel}
@@ -205,12 +213,14 @@ function UserLogin({
           onChange={setPassword}
           autoComplete="current-password"
           autoFocus={user !== ''}
+          invalid={wrong}
+          describedBy="vault-gate-error"
         />
         <button type="submit" style={ui.button} disabled={busy || user === '' || password === ''}>
           {busy ? texts.unlocking : texts.loginButton}
         </button>
       </form>
-      {wrong && <ErrorLine>{texts.wrongLogin}</ErrorLine>}
+      {wrong && <ErrorLine id="vault-gate-error">{texts.wrongLogin}</ErrorLine>}
       <p style={ui.small}>{texts.forgottenHint}</p>
       <StartAnew
         vault={vault}
@@ -259,7 +269,12 @@ export function VaultGate({ vault, texts: override, children }: VaultGateProps) 
     </main>
   );
 
-  if (!start) return frame(<p style={ui.small}>{texts.opening}</p>);
+  if (!start)
+    return frame(
+      <p role="status" style={ui.small}>
+        {texts.opening}
+      </p>,
+    );
   if (start.kind === 'setup') {
     return frame(<UserSetup vault={vault} texts={texts} onResult={setStart} />);
   }
@@ -289,7 +304,7 @@ export function VaultGate({ vault, texts: override, children }: VaultGateProps) 
   return (
     <>
       {errors.length > 0 && (
-        <div role="alert" style={{ ...ui.page, paddingBottom: 0 }}>
+        <div style={{ ...ui.page, paddingBottom: 0 }}>
           {errors.map((e, i) => (
             <ErrorLine key={i}>{e}</ErrorLine>
           ))}

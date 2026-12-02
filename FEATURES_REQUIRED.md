@@ -4,14 +4,23 @@
 Status 2026-11-21: the logic and the first render are covered by tests; the browser parts only on a device.
 
 - [ ] **First start opens without a password** — keys are made, the app shows, no error
+  Test: `tests/io/vault.test.ts` (starting the vault); gate render: `tests/ui/vault-gate.test.tsx` (opening message only; UI after start: only logic, UI test open)
 - [ ] **Data is stored only encrypted** — nothing readable in localStorage, a plain value is never read
+  Test: `tests/io/vault.test.ts`, `tests/logic/vault.test.ts` (encrypted slots)
 - [ ] **Data survives a restart** — written, reloaded, there again
+  Test: `tests/io/vault.test.ts`, `tests/io/indexeddb.test.ts` (whole vault after a new page load); reload on a real device: `manual_tests/`
 - [ ] **Turn the app lock on, change the password, turn it off** — the data stays untouched
+  Test: `tests/io/vault.test.ts` (the app lock), `tests/logic/vault.test.ts` (lock on, new password, lock off); the settings card: only logic, UI test open
 - [ ] **A wrong password is refused, the right one opens**
+  Test: `tests/io/vault.test.ts` (opens only with the right password), `tests/logic/vault.test.ts`; the gate's wrong-password display: only logic, UI test open
 - [ ] **The app locks again after 5 minutes in the background** — by reloading
+  Test: `tests/logic/vault.test.ts` (`shouldRelock`), `tests/io/vault.test.ts` (`lockNow`); the `visibilitychange` wiring: only logic, UI test open; device: `manual_tests/`
 - [ ] **An unreadable slot is never overwritten** — the gate shows the reason, "start anew" is the only way out
+  Test: `tests/io/vault.test.ts` (when something is wrong); the gate's error screen: only logic, UI test open
 - [ ] **A storage error reaches the user** — through `onError`, never silent
+  Test: `tests/io/vault.test.ts` (error after the fact, refused write); the banner in the gate: only logic, UI test open
 - [ ] **No app words and no app data inside the package** — guard test
+  Test: `tests/ui/coupling.test.ts`
 
 | Path | Impact | Audit Check |
 |---|---|---|

@@ -63,6 +63,9 @@ export const headToBytes = (head: BlobHead): Uint8Array =>
   );
 
 /** The head from its plain bytes; undefined for anything that is not a consistent head. */
+/** Largest plain blob a head may announce (2^40 bytes); beyond it the head is refused as damaged. */
+export const MAX_BLOB_SIZE = 2 ** 40;
+
 export function headFromBytes(bytes: Uint8Array): BlobHead | undefined {
   let value: unknown;
   try {
@@ -73,7 +76,8 @@ export function headFromBytes(bytes: Uint8Array): BlobHead | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const { gen, count, size, chunk } = value as Record<string, unknown>;
   if (typeof gen !== 'string' || !/^[0-9a-f]{16}$/.test(gen)) return undefined;
-  if (!Number.isSafeInteger(size) || (size as number) < 0) return undefined;
+  if (!Number.isSafeInteger(size) || (size as number) < 0 || (size as number) > MAX_BLOB_SIZE)
+    return undefined;
   if (!checkChunkSize(chunk)) return undefined;
   if (count !== blocksFor(size as number, chunk)) return undefined;
   return { gen, count: count as number, size: size as number, chunk };

@@ -52,8 +52,11 @@ export async function requestPersistence(
 /** Whether a failed write (an error from `putBytes`, or the browser's own) means the storage is full. */
 export function isQuotaError(error: unknown): boolean {
   for (let e: unknown = error, depth = 0; e && depth < 5; depth++) {
-    const named = e as { name?: unknown; cause?: unknown };
-    if (named.name === 'QuotaExceededError') return true;
+    const named = e as { name?: unknown; code?: unknown; cause?: unknown };
+    if (named.name === 'QuotaExceededError' || named.name === 'NS_ERROR_DOM_QUOTA_REACHED')
+      return true;
+    // legacy DOMException codes: 22 (QUOTA_EXCEEDED_ERR), 1014 (Firefox)
+    if ((named.code === 22 || named.code === 1014) && typeof named.name === 'string') return true;
     e = named.cause;
   }
   return false;

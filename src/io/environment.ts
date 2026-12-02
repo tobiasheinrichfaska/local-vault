@@ -76,8 +76,32 @@ export interface VaultEnvironment {
    * without this method) the vault only guards against its own writes.
    */
   blobLock?: <T>(mode: LockMode, work: () => Promise<T>) => Promise<T>;
+  /**
+   * Optional. Runs `work` alone among all instances on this storage that write or remove the same blob
+   * `name` (an exclusive lock per name; the vault takes it inside the shared `blobLock`). Without it
+   * two instances writing or removing one name can delete each other's blocks. The browser environment
+   * uses a Web Lock `<prefix>-vault-blob:<name>`.
+   */
+  nameLock?: <T>(name: string, work: () => Promise<T>) => Promise<T>;
   /** Optional. Tells the other instances of the page about a start anew or a change of the keys. */
   readonly signal?: VaultSignal;
+}
+
+/** One exclusive lock per key, first come first served; the entry goes when nobody waits. */
+function keyedLock(): <T>(key: string, work: () => Promise<T>) => Promise<T> {
+  const tails = new Map<string, Promise<unknown>>();
+  return (key, work) => {
+    const run = (tails.get(key) ?? Promise.resolve()).then(work, work);
+    const tail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    tails.set(key, tail);
+    void tail.then(() => {
+      if (tails.get(key) === tail) tails.delete(key);
+    });
+    return run;
+  };
 }
 
 const STORE = 'vault';
@@ -149,6 +173,7 @@ export function browserEnvironment(
   }
 
   const fallbackLock = new RwLock();
+  const fallbackNames = keyedLock();
   const channelName = `${prefix}-vault`;
 
   return {
@@ -156,6 +181,15 @@ export function browserEnvironment(
       const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
       if (!locks) return fallbackLock.run(mode, work);
       return locks.request(`${prefix}-vault-blobs`, { mode }, work) as Promise<T>;
+    },
+    nameLock<T>(name: string, work: () => Promise<T>): Promise<T> {
+      const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+      if (!locks) return fallbackNames(name, work);
+      return locks.request(
+        `${prefix}-vault-blob:${name}`,
+        { mode: 'exclusive' },
+        work,
+      ) as Promise<T>;
     },
     // BroadcastChannel where the browser has one; otherwise nothing is announced or heard
     signal: {
@@ -303,6 +337,7 @@ const isRecord = (v: unknown): v is StoredBlob =>
 /** Tests: a vault in memory. */
 export function memoryEnvironment(): VaultEnvironment & {
   readonly blobLock: NonNullable<VaultEnvironment['blobLock']>;
+  readonly nameLock: NonNullable<VaultEnvironment['nameLock']>;
   readonly signal: VaultSignal;
   /** As localStorage. */
   readonly raw: Map<string, string>;
@@ -314,9 +349,11 @@ export function memoryEnvironment(): VaultEnvironment & {
   let key: Promise<CryptoKey> | undefined;
   let storedBundle: unknown;
   const lock = new RwLock();
+  const names = keyedLock();
   const listeners = new Set<(message: string) => void>();
   return {
     blobLock: (mode, work) => lock.run(mode, work),
+    nameLock: (name, work) => names(name, work),
     // every instance on this environment is "another tab"; delivery is asynchronous as in a browser
     signal: {
       post: (message) => {
@@ -368,6 +405,9 @@ export function guardEnvironment(prefix: string, env: VaultEnvironment): VaultEn
   return {
     ...(env.blobLock
       ? { blobLock: <T>(mode: LockMode, work: () => Promise<T>) => env.blobLock!(mode, work) }
+      : {}),
+    ...(env.nameLock
+      ? { nameLock: <T>(name: string, work: () => Promise<T>) => env.nameLock!(name, work) }
       : {}),
     ...(env.signal ? { signal: env.signal } : {}),
     deviceKey: () => env.deviceKey(),

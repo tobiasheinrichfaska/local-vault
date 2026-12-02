@@ -220,6 +220,7 @@ describe('the lock around blob writes in the browser environment', () => {
       await v.sweepBlobs();
       expect(calls).toEqual([
         { name: `${prefix}-vault-blobs`, mode: 'shared' },
+        { name: `${prefix}-vault-blob:a`, mode: 'exclusive' }, // the one name, inside the shared lock
         { name: `${prefix}-vault-blobs`, mode: 'exclusive' },
       ]);
     } finally {

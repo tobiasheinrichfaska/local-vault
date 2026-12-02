@@ -13,7 +13,7 @@ that opens the vault before the app and locks again after 5 minutes in the backg
 card for the app lock. Extracted 2026-11-21 from the web app where it originated, so that several
 apps can share one implementation. **Status (2026-11-21): ported with an English API and an instance
 API (`createVault`), users mode (key ring) and blobs on `main`, review fixes 2026-11-22 (concurrent
-tabs, PBKDF2 round limits, quota errors), `close()`, `sweepBlobs()`, `onExternalChange`, empty `slots` (2026-11-22), 274 tests, blobs in blocks (W4); consumed by no app from a Git tag yet, not published to npm.** Old →
+tabs, PBKDF2 round limits, quota errors), `close()`, `sweepBlobs()`, `onExternalChange`, empty `slots` (2026-11-22), 298 tests, blobs in blocks (W4), audit wave 2026-12-02; consumed by no app from a Git tag yet, not published to npm.** Old →
 new names: [`docs/api-mapping.md`](docs/api-mapping.md).
 
 **Platform:** web (IndexedDB, localStorage, Web Crypto; not for React Native native builds)
@@ -85,7 +85,7 @@ defaults.
 ```bash
 npm install
 npm run typecheck
-npm test            # 274 tests on 2026-11-22 (logic 22, io 242, ui 10); io includes fake-indexeddb
+npm test            # 298 tests on 2026-12-02; io includes fake-indexeddb
 npm run format:check
 npm run build
 ```
@@ -127,7 +127,7 @@ npm run build
   app's (the package only refuses under 6 characters); no limit of failed logins (the app or a server
   does that); an entry swapped to another user name does not open (the name is authenticated data).
 - **Removing a user does not rotate the data key (2026-11-22):** `removeUser` only drops his entry from the ring; the data key stays the same, so a copy of his entry (for example one kept on a server) still opens the data with his passphrase. Treat a removed user as having had access, or "start anew".
-- **`close()` and the keys in memory (2026-11-22):** `close()` drops the vault's references to the data key, the opened slots and the user, but JavaScript gives no way to wipe memory or a `CryptoKey`: the garbage collector decides when it is gone, and strings the app read from `readSlot` stay with the app. Reads already started may finish after `close()`. `close()` keeps this instance's view of the ring: after a change by another tab call `startVault()` again (users mode) before `loginUser`. The gate does not react to `close()` by itself (`lockNow` still reloads the page); an app that closes must show its own login or reload.
+- **`close()` and the keys in memory (2026-11-22):** `close()` drops the vault's references to the data key, the opened slots and the user, but JavaScript gives no way to wipe memory or a `CryptoKey`: the garbage collector decides when it is gone, and strings the app read from `readSlot` stay with the app. Reads (`getBytes`, `getBytesChunks`) check the open instance before and after each step and throw once `close()`/start anew has happened. `close()` keeps this instance's view of the ring: after a change by another tab call `startVault()` again (users mode) before `loginUser`. The gate does not react to `close()` by itself (`lockNow` still reloads the page); an app that closes must show its own login or reload.
 - **`onExternalChange` (2026-11-22):** only a `BroadcastChannel` (`<prefix>-vault`) carries it; a browser without one neither announces nor hears (no `storage`-event fallback). It reports a start anew and a change of the keys (user added/removed, passphrase, app lock) of another instance on the same origin and prefix, not slot or blob data, and nothing that happened while this tab was not listening (a tab opened later reads the new state when it starts). The instance does not close itself: after a start anew elsewhere its data key is dead and a slot write would put a value under it into the fresh storage, so the app should `close()` and reload.
 - **One tab per app in device mode (2026-11-22):** the device mode keeps the data key's bundle and the slots in this tab's memory; a second tab of the same app can write the slots it opened earlier over the other's newer state (slots are whole values, last write wins). The key bundle itself is made safely (put-if-absent in one IndexedDB step), and in users mode every ring change is made on the stored ring (never on an older copy), but slot data is not merged between tabs: apps open one tab at a time (Web Locks in the app) or accept last-write-wins.
 - **IndexedDB version 2 is not backwards compatible (2026-11-22):** the first start of this version upgrades the database `<prefix>-vault` in place; a page still running an older version of the package (version 1 code) is blocked by the upgrade (`vaultBlocked` text instead of waiting for ever) and cannot open version 2 afterwards. Roll all tabs forward together.

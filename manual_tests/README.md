@@ -14,9 +14,167 @@ auf einem Gerät prüfbar ist:
 - Nach 5 Minuten im Hintergrund verlangt die App wieder das Passwort (Neuladen).
 - „Neu beginnen“: Rückfrage erscheint, danach lädt die Seite neu und ist leer.
 
-Die Testfälle entstehen mit der ersten Beispiel-App, die das Paket einbindet. Jede App, die das
-Paket nutzt, wiederholt sie nach der Einbindung auf einem Gerät, nur mit erfundenen Daten.
+Die Testfälle stehen unten. Sie laufen in einer Beispiel-App, die das Paket einbindet; jede App, die
+das Paket nutzt, wiederholt sie nach der Einbindung auf einem Gerät, nur mit erfundenen Daten.
+
+## Testfälle
+
+Jeder Fall: Voraussetzung, Schritte, Erwartung, Ergebnisfeld. Ergebnis mit Datum, Gerät/Browser und Kürzel eintragen.
+
+### T1 Schlüssel überlebt das Neuladen
+
+**Voraussetzung:** Die App ist geöffnet, ohne App-Sperre, mit einem gespeicherten Testwert.
+
+**Schritte:**
+
+1. Testwert in der App speichern (z. B. „Test 1“).
+2. Seite neu laden (Pull-to-refresh bzw. F5).
+3. Browser ganz schließen, neu öffnen, App aufrufen.
+
+**Erwartung:** Nach jedem Schritt öffnet die App ohne Passwort und zeigt „Test 1“; keine Fehlermeldung.
+
+**Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
+Notizen: ______________________________
+
+### T2 iOS Safari und Home-Bildschirm-App
+
+**Voraussetzung:** iPhone/iPad mit iOS Safari; App ist als Testseite erreichbar.
+
+**Schritte:**
+
+1. In Safari (Tab) die App öffnen, Testwert speichern, neu laden.
+2. Über Teilen → „Zum Home-Bildschirm“ als App ablegen, öffnen, Testwert speichern.
+3. App schließen (aus dem App-Wechsler wischen), neu öffnen.
+4. Hinweis: Home-Bildschirm-App und Safari-Tab haben getrennten Speicher; das ist erwartet, kein Fehler.
+
+**Erwartung:** In beiden Fällen bleibt der Wert erhalten und die App öffnet ohne Fehler. Nach 7 Tagen ohne Nutzung kann Safari alles löschen (Daten und Schlüssel zusammen): dann beginnt die App leer, ohne Fehlermeldung, oder zeigt „Neu beginnen“.
+
+**Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
+Notizen: ______________________________
+
+### T3 Dauer der Passwort-Ableitung
+
+**Voraussetzung:** App-Sperre ist ausgeschaltet; Handy als Messgerät, Stoppuhr bereit.
+
+**Schritte:**
+
+1. App-Sperre mit einem Testpasswort einschalten; Zeit von „Einschalten“ bis zur Bestätigung stoppen.
+2. Sperren (Neuladen), Passwort eingeben; Zeit von „Entsperren“ bis zur geöffneten App stoppen.
+3. Auf einem älteren und einem neuen Gerät wiederholen.
+
+**Erwartung:** Etwa eine Sekunde; deutlich über 3 Sekunden oder eine eingefrorene Anzeige ist ein Fehler. Das Gerät und die gemessene Zeit eintragen.
+
+**Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
+Notizen: ______________________________
+
+### T4 Erneute Sperre nach 5 Minuten
+
+**Voraussetzung:** App-Sperre ist eingeschaltet und entsperrt.
+
+**Schritte:**
+
+1. App in den Hintergrund legen (anderer Tab/App) und 4 Minuten warten, zurückkehren.
+2. Erneut in den Hintergrund legen und 6 Minuten warten, zurückkehren.
+
+**Erwartung:** Nach 4 Minuten ist die App noch offen. Nach 6 Minuten lädt die Seite neu und verlangt das Passwort; vorher Geöffnetes ist nicht mehr sichtbar.
+
+**Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
+Notizen: ______________________________
+
+### T5 „Neu beginnen“ mit Rückfrage
+
+**Voraussetzung:** Gesperrte App (Passwort „vergessen“) mit Testdaten.
+
+**Schritte:**
+
+1. Auf dem Sperrbildschirm „Neu beginnen“ tippen.
+2. Rückfrage mit „Abbrechen“ beantworten.
+3. Erneut tippen und die Rückfrage bestätigen.
+
+**Erwartung:** Abbrechen ändert nichts (Sperrbildschirm bleibt, Daten unberührt). Bestätigen: Seite lädt neu, App ist leer und ohne Passwort offen, Testdaten und Blobs sind weg. Dasselbe vom Fehlerbildschirm aus prüfen, falls erreichbar.
+
+**Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
+Notizen: ______________________________
+
+### T6 Users-Modus: Einrichtung und Login
+
+**Voraussetzung:** App mit `mode: 'users'`, frischer Speicher (Seitendaten gelöscht).
+
+**Schritte:**
+
+1. Erster Start: Einrichtung erscheint; Benutzer „anna“ und Passphrase anlegen (zuerst mit zu kurzer Passphrase, dann mit abweichender Wiederholung, dann korrekt).
+2. Neu laden: Login erscheint, Benutzer „anna“ ist vorbelegt.
+3. Falsche Passphrase eingeben, dann die richtige.
+4. Zweiten Benutzer anlegen (die App muss das anbieten), abmelden, mit ihm anmelden.
+
+**Erwartung:** Kurze/abweichende Passphrase wird mit Meldung abgelehnt (Feld wird als fehlerhaft angesagt). Falsche Passphrase: „falsche Anmeldung“, Feld leer; richtige öffnet die App. Beide Benutzer sehen dieselben Daten.
+
+**Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
+Notizen: ______________________________
+
+### T7 Speicher voll bei großen Blobs
+
+**Voraussetzung:** Beispiel-App kann große Dateien als Blob speichern; Anzeige von `storageEstimate()` verfügbar.
+
+**Schritte:**
+
+1. Wiederholt Dateien von etwa 50 MB speichern, bis der Speicher voll ist (auf dem Handy mit wenig freiem Platz).
+2. Fehlermeldung lesen.
+3. Die App neu laden und die zuletzt erfolgreich gespeicherten Dateien öffnen.
+4. `sweepBlobs()` ausführen (oder die App neu starten) und den Speicher vergleichen.
+
+**Erwartung:** Der volle Speicher erscheint als verständliche Fehlermeldung (`isQuotaError`), nie still. Der fehlgeschlagene Blob ist nicht sichtbar, der alte Inhalt bleibt lesbar, frühere Dateien öffnen. Nach dem Sweep werden verwaiste Blöcke freigegeben. Gerät, Browser und erreichte Größe eintragen.
+
+**Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
+Notizen: ______________________________
+
+### T8 IndexedDB Version 1 → 2 mit zweitem Tab
+
+**Voraussetzung:** Ein Browser mit einer App-Version, die noch die alte Paketversion (Datenbank Version 1) nutzt und Testdaten enthält; zweiter Tab derselben App offen.
+
+**Schritte:**
+
+1. Tab A mit der alten Version laden, Testdaten speichern, Tab A offen lassen.
+2. Neue App-Version in Tab B laden (löst das Upgrade aus).
+3. Tab A schließen; Tab B neu laden.
+4. Alles in einem Tab wiederholen (Tab zu, dann neue Version laden).
+
+**Erwartung:** Mit offenem alten Tab meldet die neue Version „blockiert“ (Text `vaultBlocked`) statt ewig zu warten; nach dem Schließen des alten Tabs öffnet sie, Schlüssel und Testdaten sind erhalten. Die alte Version lässt sich danach nicht mehr öffnen (bekannte Einschränkung).
+
+**Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
+Notizen: ______________________________
+
+### T9 Zwei Tabs: `onExternalChange`
+
+**Voraussetzung:** App mit `onExternalChange`-Hinweis (z. B. Meldung und `close()`), Users-Modus oder App-Sperre; Browser mit `BroadcastChannel`.
+
+**Schritte:**
+
+1. Dieselbe App in Tab A und Tab B öffnen und entsperren.
+2. In Tab B ein Passwort ändern (oder Benutzer hinzufügen/entfernen); Tab A beobachten.
+3. In Tab B „Neu beginnen“ ausführen; Tab A beobachten.
+4. Tab A in den Hintergrund legen, in Tab B etwas ändern, Tab A öffnen.
+
+**Erwartung:** Tab A meldet die Änderung beziehungsweise das Neubeginnen (die Instanz schließt sich nicht von selbst; die App zeigt den Hinweis, schließt und lädt neu). Tab B (der Absender) bekommt keine eigene Meldung. Was passierte, während Tab A nicht zuhörte, sieht Tab A erst beim Neustart.
+
+**Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
+Notizen: ______________________________
+
+### T10 Fehlerbanner und Sperr-Einstellungen (Oberfläche)
+
+**Voraussetzung:** Offene App mit `LockSettings`; Bildschirmleser (VoiceOver/TalkBack) bereit, dazu einmal Dunkelmodus.
+
+**Schritte:**
+
+1. Mit eingeschalteter App-Sperre eine zu kurze neue Passphrase eingeben und „Passwort ändern“ tippen, nachdem zuvor eine Änderung gelungen war.
+2. Einen Speicherfehler auslösen (z. B. Speicher voll), sodass das Fehlerbanner erscheint.
+3. Gleiches im Dunkelmodus ansehen.
+
+**Erwartung:** Die Erfolgsmeldung verschwindet, sobald die Ablehnung erscheint (nie beide zugleich). Der Bildschirmleser liest jede Fehlerzeile einmal vor, nicht doppelt. Fehlertext ist in Hell und Dunkel gut lesbar, erkennbar am roten Balken; fehlerhafte Felder werden als „ungültig“ angesagt.
+
+**Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
+Notizen: ______________________________
 
 ## Umgebung
 
-Wird mit der ersten Beispiel-App ergänzt (Gerät, Browser).
+Pro Durchlauf eintragen: Gerät, Betriebssystem, Browser und Version, Paketversion (Git-Tag), Beispiel-App.
