@@ -502,11 +502,14 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
   // ... and against another tab or instance: the change is made on what is stored at that moment, in
   // one step of the storage (never on this instance's older view, which could bring a removed user back).
   async function changeRing(
+    anewAt: number,
     change: (current: UsersBundle) => readonly UserEntry[] | string,
   ): Promise<string | undefined> {
     let refusal: string | undefined;
     let seen: UsersBundle | undefined;
-    const anewAt = anews;
+    // `anewAt`: read by the caller before its first await. A start anew since then killed the key this
+    // change was made for: it neither writes nor puts a result into memory.
+    if (anewAt !== anews) return texts.notOpen;
     try {
       const result = await keyWrite(() =>
         environment.updateBundle((stored) => {
@@ -531,6 +534,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       if (seen && anewAt === anews)
         ring = parseUsersBundle(prefix, result.value, minRounds) ?? seen;
       if (result.written) announce('keys');
+      if (!refusal && anewAt !== anews) return texts.notOpen;
     } catch (error) {
       return texts.notSaved(message(error));
     }
@@ -538,11 +542,17 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
   }
 
   /** The very first ring: only where nothing is stored — a tab that was faster keeps its ring. */
-  async function createRing(entry: UserEntry): Promise<string | undefined> {
+  async function createRing(entry: UserEntry, anewAt: number): Promise<string | undefined> {
     try {
       const result = await environment.updateBundle((stored) =>
         stored === undefined ? usersBundle(prefix, [entry]) : undefined,
       );
+      // a start anew since the call began (`anewAt`, read before its first await) emptied or will empty
+      // the storage: a ring put into memory now would be a ghost (login with a dead key)
+      if (anewAt !== anews) {
+        if (result.written) announce('keys');
+        return texts.notOpen;
+      }
       if (result.written) {
         ring = parseUsersBundle(prefix, result.value, minRounds);
         announce('keys');
@@ -1239,6 +1249,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
         const bad = roundsProblem(rounds);
         if (bad) return { kind: 'error', error: bad };
         const since = epoch;
+        const anewAt = anews;
         try {
           const entry = await createUserEntry(
             prefix,
@@ -1248,7 +1259,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
             roundsOf(rounds),
             minRounds,
           );
-          const problem = await createRing(entry);
+          const problem = await createRing(entry, anewAt);
           if (problem) return { kind: 'error', error: problem };
           const data = await openUserEntry(prefix, entry, passphrase);
           return data ? openUsers(data, entry, since) : { kind: 'error', error: texts.keyMismatch };
@@ -1280,6 +1291,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     addUser(user, passphrase, by, rounds) {
       needUsers();
       requireOpen();
+      const anewAt = anews; // before the queue and the key derivation: see changeRing
       return serial(async () => {
         requireOpen(); // closed while this change was queued
         if (!ring) return texts.notStarted;
@@ -1302,7 +1314,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
           roundsOf(rounds),
           minRounds,
         );
-        return changeRing((current) => {
+        return changeRing(anewAt, (current) => {
           if (current.entries.some((e) => sameUser(e.user, user))) return texts.userExists;
           // the one who vouches must still be there (another tab may have removed him)
           const mine = current.entries.find((e) => e.user === own.user);
@@ -1318,10 +1330,11 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     removeUser(user) {
       needUsers();
       requireOpen();
+      const anewAt = anews; // before the queue and the key derivation: see changeRing
       return serial(async () => {
         requireOpen(); // closed while this change was queued
         if (!ring) return texts.notStarted;
-        return changeRing((current) => {
+        return changeRing(anewAt, (current) => {
           // (read here, after the awaits: a login may have finished meanwhile)
           if (loggedUser !== undefined && sameUser(user, loggedUser)) return texts.cannotRemoveSelf;
           if (!current.entries.some((e) => sameUser(e.user, user))) return texts.unknownUser;
@@ -1334,6 +1347,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     changeUserPassphrase(user, current, next, rounds) {
       needUsers();
       requireOpen();
+      const anewAt = anews; // before the queue and the key derivation: see changeRing
       return serial(async () => {
         requireOpen(); // closed while this change was queued
         if (!ring) return texts.notStarted;
@@ -1354,7 +1368,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
           roundsOf(rounds),
           minRounds,
         );
-        return changeRing((stored) => {
+        return changeRing(anewAt, (stored) => {
           // another user logged in meanwhile: his login, not this change, is what counts now
           if (loggedUser === undefined || !sameUser(user, loggedUser)) return texts.unknownUser;
           const mine = stored.entries.find((e) => e.user === own.user);
@@ -1380,10 +1394,11 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
         const entry = userEntryFromText(prefix, text, minRounds);
         if (!entry) return { kind: 'error', error: texts.entryUnreadable };
         const since = epoch;
+        const anewAt = anews;
         try {
           const data = await openUserEntry(prefix, entry, passphrase);
           if (!data) return false;
-          const problem = await createRing(entry);
+          const problem = await createRing(entry, anewAt);
           return problem ? { kind: 'error', error: problem } : await openUsers(data, entry, since);
         } catch (error) {
           return unreachable(error);
