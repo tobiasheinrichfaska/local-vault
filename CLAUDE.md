@@ -13,7 +13,7 @@ that opens the vault before the app and locks again after 5 minutes in the backg
 card for the app lock. Extracted 2026-11-21 from the web app where it originated, so that several
 apps can share one implementation. **Status (2026-11-21): ported with an English API and an instance
 API (`createVault`), users mode (key ring) and blobs on `main`, review fixes 2026-11-22 (concurrent
-tabs, PBKDF2 round limits, quota errors), `close()`, `sweepBlobs()`, `onExternalChange`, empty `slots` (2026-11-22), 315 tests, blobs in blocks (W4), audit waves 2026-12-02; consumed by no app from a Git tag yet, not published to npm.** Old →
+tabs, PBKDF2 round limits, quota errors), `close()`, `sweepBlobs()`, `onExternalChange`, empty `slots` (2026-11-22), 330 tests, blobs in blocks (W4), audit waves 2026-12-02; consumed by no app from a Git tag yet, not published to npm.** Old →
 new names: [`docs/api-mapping.md`](docs/api-mapping.md).
 
 **Platform:** web (IndexedDB, localStorage, Web Crypto; not for React Native native builds)
@@ -85,7 +85,7 @@ defaults.
 ```bash
 npm install
 npm run typecheck
-npm test            # 315 tests on 2026-12-02; io includes fake-indexeddb; UI behaviour tests (tests/ui/gate-dom.test.tsx) use happy-dom + @testing-library/react per file comment
+npm test            # 330 tests on 2026-12-02; io includes fake-indexeddb; UI behaviour tests (tests/ui/gate-dom.test.tsx) use happy-dom + @testing-library/react per file comment
 npm run format:check
 npm run build
 ```
@@ -133,6 +133,10 @@ npm run build
 - **PBKDF2 rounds (2026-11-22):** a stored entry or bundle with fewer than `minRounds` (default 100 000) or more than 3 000 000 rounds is refused as damaged. Entries made by an earlier version of this package with a custom lower count (tests) become unreadable unless the app sets `minRounds`; the standard 600 000 stays readable.
 - **User names (2026-11-22):** new names are stored NFC-normalised and compared normalised; an entry already stored under a non-NFC spelling keeps it (the name is authenticated data of the entry, so it cannot be rewritten) and is found by either spelling.
 - **Quota (2026-11-22):** a full storage reaches the app as `error.cause` of a rejected `putBytes` (`isQuotaError`); slot writes still report through `onError` as a text only. Large blobs are cut into blocks (W4, closed 2026-11-22, see Blobs).
+- **No key rotation (2026-12-06):** neither `changeUserPassphrase`, `setLock`/`removeLock` nor `removeUser` changes the data key; a copy of an old entry or bundle (for example `userEntry()` kept on a server) still opens the data with its old passphrase (in device mode it also needs the device key). Only "start anew" replaces the key. Rotating would mean re-encrypting all slots and blobs (own feature).
+- **Users mode details (2026-12-06):** any logged-in user may remove another one (`removeUser` asks no passphrase, only `addUser`/`changeUserPassphrase` do); any ring entry may vouch in `addUser` with its own passphrase; `loginUser`/`unlock` use this instance's view of the ring/bundle (call `startVault()` again after a change by another tab); with an error `StartResult` such as `dataUnreadable` the vault counts as open for the readable slots: the app must act on the `StartResult`, not on `isVaultOpen()` alone; "start anew" in device mode overwrites the bundle unconditionally (another tab's key dies, see `onExternalChange`).
+- **Cross-tab writes after another tab's "start anew" (2026-12-06):** a blob write already queued in a second tab can still write blocks under the dead key into the fresh storage (unreadable leftovers, swept later); the app should answer `onExternalChange` with `close()` and a reload. Reads of a blob that another tab rewrites meanwhile re-read the head up to twice before they report it unreadable.
+- **IndexedDB open while version 1 blocks (2026-12-06):** each operation opens the database anew; while an old version-1 tab blocks the upgrade, requests pile up and `vaultBlocked` can show although the upgrade would succeed a moment later. Roll all tabs forward together.
 - **`close()` waits (2026-12-02):** `close()` waits for a running key-ring/lock change and for pending writes; if IndexedDB hangs, `close()` hangs too (no timeout: abandoning it could let a late change land after closing).
 - **Behaviour changes of the 2026-12-02 audit (semver-relevant):** `setLock` now refuses passwords under 6 characters; a users ring that holds the same name twice (NFC/NFD) is refused as damaged; `getBytes`/`getBytesChunks` fail once the vault is closed; `rewrap` in device mode refuses (text `lockChangedElsewhere`) if another tab changed the bundle; "start anew" asks on the page (texts `startAnewYes`/`startAnewNo`) instead of `window.confirm`.
 - **Not consumed by any app from a Git tag yet**; not published to npm; no tag.

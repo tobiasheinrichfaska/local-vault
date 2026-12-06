@@ -20,5 +20,8 @@ jobs:
       - run: npm run format:check
       - run: npm test
       - run: npm run build
-      - name: Declarations must not point at .ts/.tsx files
-        run: "! grep -rEn \"from '\\.{1,2}/[^']+\\.tsx?'\" dist"
+      - name: Built files must not point at .ts/.tsx files
+        run: |
+          ! grep -rEn "(from |import\()\s*[\"'][^\"']+\.tsx?[\"']" --include='*.d.ts' --include='*.js' dist
+      - name: Package contents
+        run: npm pack --dry-run

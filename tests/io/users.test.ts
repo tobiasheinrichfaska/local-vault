@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { memoryEnvironment, type VaultEnvironment } from '../../src/io/environment.ts';
 import { createVault } from '../../src/io/vault.ts';
+import { DEFAULT_TEXTS } from '../../src/logic/texts.ts';
 import { userEntryFromText, userEntryToText } from '../../src/logic/vault.ts';
 
 const R = 1000;
@@ -80,10 +81,11 @@ describe('users mode: several users, one data key', () => {
     await vault.saved();
     expect(
       await vault.addUser('bernd', 'Bernds Passphrase', { user: 'anna', passphrase: 'falsch' }, R),
-    ).toMatch(/wrong/i);
+    ).toBe(DEFAULT_TEXTS.wrongCurrentPassword);
     expect(
       await vault.addUser('bernd', 'kurz', { user: 'anna', passphrase: 'Annas Passphrase' }, R),
-    ).toBeTruthy();
+    ).toBe(DEFAULT_TEXTS.passwordTooShort(6));
+    expect(vault.users()).toEqual(['anna']);
     expect(
       await vault.addUser(
         'anna',
@@ -91,7 +93,8 @@ describe('users mode: several users, one data key', () => {
         { user: 'anna', passphrase: 'Annas Passphrase' },
         R,
       ),
-    ).toMatch(/already|exists/i);
+    ).toBe(DEFAULT_TEXTS.userExists);
+    expect(vault.users()).toEqual(['anna']);
     expect(
       await vault.addUser(
         'bernd',
@@ -109,8 +112,9 @@ describe('users mode: several users, one data key', () => {
     expect(bernd.readSlot('data')).toBe('geheim');
 
     // he cannot remove himself, nor an unknown user; anna can remove bernd
-    expect(await bernd.removeUser('bernd')).toBeTruthy();
-    expect(await bernd.removeUser('niemand')).toBeTruthy();
+    expect(await bernd.removeUser('bernd')).toBe(DEFAULT_TEXTS.cannotRemoveSelf);
+    expect(await bernd.removeUser('niemand')).toBe(DEFAULT_TEXTS.unknownUser);
+    expect(bernd.users()).toEqual(['anna', 'bernd']);
     const anna = make(env);
     await anna.startVault();
     await anna.loginUser('anna', 'Annas Passphrase');

@@ -581,22 +581,54 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     }
   }
 
-  async function* readChunks(o: Opened, name: string): AsyncGenerator<Uint8Array> {
+  /**
+   * Whether the head of `name` is no longer the write `gen` (another tab wrote anew or removed it, and
+   * took the old blocks with it). Then a read that failed on a block is repeated, not reported.
+   */
+  async function headMoved(o: Opened, name: string, gen: string): Promise<boolean> {
     stillOpen(o);
     const record = await environment.readBlob(name);
     stillOpen(o);
-    if (!record) return;
-    if (record.v === undefined) {
-      // the earlier format: one piece bound to `blob:<name>`
-      const plain = await openPiece(prefix, o.data, legacySlot(name), record);
-      stillOpen(o);
-      if (!plain) throw unreadable();
-      yield plain;
-      return;
+    if (!record || record.v !== HEAD_VERSION) return true;
+    try {
+      return (await openHead(o.data, name, record)).gen !== gen;
+    } catch {
+      return false;
     }
-    const head = await openHead(o.data, name, record);
-    stillOpen(o);
-    yield* blocks(o, name, head);
+  }
+
+  /** How often a read starts again after it met a write of another tab. */
+  const READ_RETRIES = 2;
+
+  async function* readChunks(o: Opened, name: string): AsyncGenerator<Uint8Array> {
+    for (let attempt = 0; ; attempt++) {
+      stillOpen(o);
+      const record = await environment.readBlob(name);
+      stillOpen(o);
+      if (!record) return;
+      if (record.v === undefined) {
+        // the earlier format: one piece bound to `blob:<name>`
+        const plain = await openPiece(prefix, o.data, legacySlot(name), record);
+        stillOpen(o);
+        if (!plain) throw unreadable();
+        yield plain;
+        return;
+      }
+      const head = await openHead(o.data, name, record);
+      stillOpen(o);
+      let given = 0;
+      try {
+        for await (const part of blocks(o, name, head)) {
+          given++;
+          yield part;
+        }
+        return;
+      } catch (error) {
+        // only before the first block went out can the read start over without repeating bytes
+        if (given > 0 || attempt >= READ_RETRIES || !(await headMoved(o, name, head.gen)))
+          throw error;
+      }
+    }
   }
 
   async function writeBlocks(data: CryptoKey, name: string, bytes: Uint8Array) {
@@ -735,8 +767,15 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       if (usersMode) return { kind: 'error', error: texts.notDeviceMode };
       if (!device || !bundle) return { kind: 'error', error: texts.notStarted };
       const since = epoch;
-      const data = await openBundle(prefix, device, bundle, password);
-      return data ? openWith(data, since) : false;
+      try {
+        const data = await openBundle(prefix, device, bundle, password);
+        if (!data) return false;
+        // unsaved slot values must reach the storage before the content is read from it
+        if (opened) await saved();
+        return await openWith(data, since);
+      } catch (error) {
+        return { kind: 'error', error: texts.storageUnreachable(message(error)) };
+      }
     },
 
     isVaultOpen: () => opened !== undefined && !closing,
@@ -787,30 +826,37 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       blobName(name);
       const o = requireOpen();
       return perName(name, async () => {
-        stillOpen(o);
-        const record = await environment.readBlob(name);
-        stillOpen(o);
-        if (!record) return undefined;
-        if (record.v === undefined) {
-          const plain = await openPiece(prefix, o.data, legacySlot(name), record);
+        for (let attempt = 0; ; attempt++) {
           stillOpen(o);
-          if (!plain) throw unreadable();
-          return plain;
+          const record = await environment.readBlob(name);
+          stillOpen(o);
+          if (!record) return undefined;
+          if (record.v === undefined) {
+            const plain = await openPiece(prefix, o.data, legacySlot(name), record);
+            stillOpen(o);
+            if (!plain) throw unreadable();
+            return plain;
+          }
+          const head = await openHead(o.data, name, record);
+          stillOpen(o);
+          let out: Uint8Array;
+          try {
+            out = new Uint8Array(head.size);
+          } catch {
+            throw unreadable(); // a head that announces more than memory can hold
+          }
+          try {
+            let at = 0;
+            for await (const part of blocks(o, name, head)) {
+              out.set(part, at);
+              at += part.length;
+            }
+            return out;
+          } catch (error) {
+            // another tab may have written anew meanwhile and swept the blocks this head names
+            if (attempt >= READ_RETRIES || !(await headMoved(o, name, head.gen))) throw error;
+          }
         }
-        const head = await openHead(o.data, name, record);
-        stillOpen(o);
-        let out: Uint8Array;
-        try {
-          out = new Uint8Array(head.size);
-        } catch {
-          throw unreadable(); // a head that announces more than memory can hold
-        }
-        let at = 0;
-        for await (const part of blocks(o, name, head)) {
-          out.set(part, at);
-          at += part.length;
-        }
-        return out;
       });
     },
 
@@ -863,14 +909,18 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     },
 
     async listBytes(startsWith = '') {
-      requireOpen();
-      return (await environment.listBlobKeys(startsWith)).filter(isBlobName);
+      const o = requireOpen();
+      const keys = await environment.listBlobKeys(startsWith);
+      stillOpen(o);
+      return keys.filter(isBlobName);
     },
 
     async listBytesInfo(startsWith = '') {
       const o = requireOpen();
       const info: { name: string; size: number }[] = [];
-      for (const { name, record } of await environment.listBlobHeads()) {
+      const heads = await environment.listBlobHeads();
+      stillOpen(o);
+      for (const { name, record } of heads) {
         if (!name.startsWith(startsWith)) continue;
         let size = 0;
         if (record.v === undefined) size = Math.max(0, record.ct.byteLength - GCM_TAG);
@@ -880,6 +930,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
           } catch {
             // an unopenable head: listed, size unknown
           }
+          stillOpen(o);
         }
         info.push({ name, size });
       }
@@ -894,9 +945,9 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     close,
 
     onExternalChange(listener) {
-      external.add(listener);
       if (!unsubscribeSignal && environment.signal)
-        unsubscribeSignal = environment.signal.subscribe(heard);
+        unsubscribeSignal = environment.signal.subscribe(heard); // throws: nothing is registered
+      external.add(listener);
       return () => {
         external.delete(listener);
         if (external.size === 0) {
@@ -1001,8 +1052,14 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       const entry = ring.entries.find((e) => sameUser(e.user, user));
       if (!entry) return false;
       const since = epoch;
-      const data = await openUserEntry(prefix, entry, passphrase);
-      return data ? openUsers(data, entry.user, since) : false;
+      try {
+        const data = await openUserEntry(prefix, entry, passphrase);
+        if (!data) return false;
+        if (opened) await saved(); // unsaved slot values first, then the content is read
+        return await openUsers(data, entry.user, since);
+      } catch (error) {
+        return { kind: 'error', error: texts.storageUnreachable(message(error)) };
+      }
     },
 
     currentUser: () => (opened && !closing ? loggedUser : undefined),

@@ -8,6 +8,7 @@ import {
   type VaultEnvironment,
 } from '../../src/io/environment.ts';
 import { createVault, type ExternalChange } from '../../src/io/vault.ts';
+import type { VaultSignal } from '../../src/io/environment.ts';
 
 const ls = new Map<string, string>();
 Object.assign(globalThis, {
@@ -21,7 +22,22 @@ Object.assign(globalThis, {
 const R = 1000;
 const ANNA = 'Annas Passphrase';
 const by = { user: 'anna', passphrase: ANNA };
-const tick = () => new Promise((r) => setTimeout(r, 30));
+const waitFor = async (check: () => boolean) => {
+  for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
+};
+// A positive signal that everything posted before it has been delivered: `listener` subscribes first
+// (earlier subscribers hear a message first), `sender` posts a sentinel the vaults ignore. A
+// negative assertion ("nothing was heard") is only checked after this, never after a fixed pause.
+async function settle(listener: VaultSignal, sender: VaultSignal = listener) {
+  let seen = false;
+  const off = listener.subscribe((m) => {
+    if (m.includes('"from":"sentinel"')) seen = true;
+  });
+  sender.post(JSON.stringify({ v: 1, from: 'sentinel', kind: 'sentinel' }));
+  await waitFor(() => seen);
+  off();
+  expect(seen).toBe(true);
+}
 const users = (env: VaultEnvironment, prefix = 'app') =>
   createVault({ prefix, slots: ['data'], mode: 'users', minRounds: R }, env);
 const device = (env: VaultEnvironment, prefix = 'app') =>
@@ -44,26 +60,28 @@ async function pair() {
 
 describe('onExternalChange (memory environment, two instances = two tabs)', () => {
   it('start anew in one is heard by the other, not by itself; the other does not close', async () => {
-    const { a, b, heardA, heardB } = await pair();
+    const { env, a, b, heardA, heardB } = await pair();
     await a.startAnew();
-    await tick();
+    await waitFor(() => heardB.length >= 1);
+    await settle(env.signal!);
     expect(heardB).toEqual([{ kind: 'startAnew' }]);
     expect(heardA).toEqual([]);
     expect(b.isVaultOpen()).toBe(true); // the app decides
   });
 
   it('removing a user, adding one and changing a passphrase are heard as a change of the keys', async () => {
-    const { a, b, heardB } = await pair();
+    const { env, a, b, heardB } = await pair();
     await a.addUser('bernd', 'Bernds Passphrase', by, R);
-    await tick();
+    await waitFor(() => heardB.length >= 1);
     expect(heardB).toEqual([{ kind: 'keys' }]);
     await a.changeUserPassphrase('anna', ANNA, 'Annas Neue Passphrase', R);
-    await tick();
+    await waitFor(() => heardB.length >= 2);
     expect(heardB).toEqual([{ kind: 'keys' }, { kind: 'keys' }]);
     await b.close();
     await b.startVault(); // reads the stored ring again
     await a.removeUser('bernd');
-    await tick();
+    await waitFor(() => heardB.length >= 3);
+    await settle(env.signal!);
     expect(heardB.length).toBe(3);
     expect(b.users()).toEqual(['anna', 'bernd']); // the old view, until the app starts again
   });
@@ -77,7 +95,8 @@ describe('onExternalChange (memory environment, two instances = two tabs)', () =
     const heard: ExternalChange[] = [];
     b.onExternalChange((c) => heard.push(c));
     await a.setupFirstUser('anna', ANNA, R);
-    await tick();
+    await waitFor(() => heard.length >= 1);
+    await settle(env.signal!);
     expect(heard).toEqual([{ kind: 'keys' }]);
   });
 
@@ -92,31 +111,35 @@ describe('onExternalChange (memory environment, two instances = two tabs)', () =
     await a.setLock('Secret-2026', undefined, R);
     await a.setLock('Secret-2027', 'Secret-2026', R);
     await a.removeLock('Secret-2027');
-    await tick();
+    await waitFor(() => heard.length >= 3);
+    await settle(env.signal!);
     expect(heard).toEqual([{ kind: 'keys' }, { kind: 'keys' }, { kind: 'keys' }]);
   });
 
   it('a refused change says nothing', async () => {
-    const { a, heardB } = await pair();
+    const { env, a, heardB } = await pair();
     expect(await a.removeUser('nobody')).toBeDefined();
     expect(await a.removeUser('anna')).toBeDefined(); // yourself
     expect(
       await a.changeUserPassphrase('anna', 'wrong one', 'Annas Neue Passphrase', R),
     ).toBeDefined();
-    await tick();
+    await settle(env.signal!);
     expect(heardB).toEqual([]);
   });
 
   it('an instance with other prefix on its own storage hears nothing; unsubscribe stops it', async () => {
-    const { a, b, heardB } = await pair();
-    const stranger = users(memoryEnvironment(), 'zzz');
+    const { env, a, b, heardB } = await pair();
+    const strangerEnv = memoryEnvironment();
+    const stranger = users(strangerEnv, 'zzz');
     const heardStranger: ExternalChange[] = [];
     stranger.onExternalChange((c) => heardStranger.push(c));
     const off = b.onExternalChange(() => heardB.push({ kind: 'keys' }));
     off();
     off(); // twice is fine
     await a.startAnew();
-    await tick();
+    await waitFor(() => heardB.length >= 1);
+    await settle(env.signal!);
+    await settle(strangerEnv.signal!);
     expect(heardStranger).toEqual([]);
     expect(heardB).toEqual([{ kind: 'startAnew' }]); // the first listener only
   });
@@ -129,7 +152,7 @@ describe('onExternalChange (memory environment, two instances = two tabs)', () =
     });
     b.onExternalChange((c) => heard.push(c));
     await a.startAnew();
-    await tick();
+    await waitFor(() => heard.length >= 1);
     expect(heard).toEqual([{ kind: 'startAnew' }]);
   });
 
@@ -145,10 +168,10 @@ describe('onExternalChange (memory environment, two instances = two tabs)', () =
     ]) {
       env.signal!.post(m);
     }
-    await tick();
+    await settle(env.signal!);
     expect(heardB).toEqual([]);
     env.signal!.post(JSON.stringify({ v: 1, from: 'someone', kind: 'keys' }));
-    await tick();
+    await waitFor(() => heardB.length >= 1);
     expect(heardB).toEqual([{ kind: 'keys' }]);
   });
 
@@ -169,10 +192,6 @@ describe('onExternalChange (memory environment, two instances = two tabs)', () =
 });
 
 describe('onExternalChange (BroadcastChannel in the browser environment)', () => {
-  const waitFor = async (check: () => boolean) => {
-    for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
-  };
-
   it('a second instance on the same prefix hears start anew; another prefix does not', async () => {
     const prefix = 'bc1';
     const a = createVault(
@@ -202,7 +221,11 @@ describe('onExternalChange (BroadcastChannel in the browser environment)', () =>
     await a.startAnew();
     await waitFor(() => heardB.length >= 2);
     expect(heardB).toEqual([{ kind: 'keys' }, { kind: 'startAnew' }]);
-    await tick();
+    // sentinels on each prefix: a second channel posts, a first one listens (it hears all before)
+    const sentinelFor = async (p: string) =>
+      settle(browserEnvironment(p).signal!, browserEnvironment(p).signal!);
+    await sentinelFor('bc2');
+    await sentinelFor('bc1');
     expect(heardC).toEqual([]);
     expect(heardA).toEqual([]); // not its own message
     offA();

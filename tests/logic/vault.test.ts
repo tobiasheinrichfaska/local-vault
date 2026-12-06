@@ -5,11 +5,13 @@ import {
   bundleWithoutLock,
   checkPassword,
   createDataKey,
+  createUserEntry,
   createDeviceKey,
   isSealed,
   LOCK_AFTER_MINUTES,
   openBundle,
   openText,
+  openUserEntry,
   parseBundle,
   parseUsersBundle,
   sealText,
@@ -144,13 +146,16 @@ describe('the data key and its bundle', () => {
       P,
       device,
       await createDataKey(),
-      'Grüße-1',
+      'Gr\u00fc\u00dfe-1',
       ROUNDS_FAST,
       MIN,
     );
-    expect(await openBundle(P, device, bundle, 'Grüße-1')).toBeDefined();
-    // the same text with decomposed umlauts
-    expect(await openBundle(P, device, bundle, 'Grüße-1')).toBeDefined();
+    const opened = defined(await openBundle(P, device, bundle, 'Gr\u00fc\u00dfe-1'));
+    const sealed = await sealText(P, opened, 'p', 'secret');
+    expect(await openText(P, opened, 'p', sealed)).toBe('secret');
+    // the same text with decomposed umlauts opens the same key
+    const decomposed = defined(await openBundle(P, device, bundle, 'Gru\u0308\u00dfe-1'));
+    expect(await openText(P, decomposed, 'p', sealed)).toBe('secret');
   });
 
   it('a damaged or foreign bundle is not read', async () => {
@@ -227,7 +232,7 @@ describe('undecodable base64url never throws', () => {
       iv: 'A'.repeat(16),
       ct: 'A'.repeat(22),
     };
-    expect(parseUsersBundle(P, usersBundle(P, [entry]))).toBeDefined();
+    expect(parseUsersBundle(P, usersBundle(P, [entry]))?.entries.length).toBe(1);
     expect(parseUsersBundle(P, usersBundle(P, [{ ...entry, iv: bad }]))).toBeUndefined();
     const text = JSON.stringify({ m: `${P}-vault-users:1`, ...entry, iv: bad });
     expect(userEntryFromText(P, text)).toBeUndefined();
@@ -241,6 +246,58 @@ describe('users ring duplicates', () => {
     const nfd = { ...e, user: 'Rene\u0301' };
     expect(nfc.user).not.toBe(nfd.user);
     expect(parseUsersBundle(P, usersBundle(P, [nfc, nfd]))).toBeUndefined();
-    expect(parseUsersBundle(P, usersBundle(P, [nfc, { ...e, user: 'bob' }]))).toBeDefined();
+    expect(parseUsersBundle(P, usersBundle(P, [nfc, { ...e, user: 'bob' }]))?.entries.length).toBe(
+      2,
+    );
+  });
+});
+
+describe('the data key in use is not extractable', () => {
+  const extractable = async (key: CryptoKey) => {
+    try {
+      await crypto.subtle.exportKey('raw', key);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  it('openBundle: non-extractable by default, extractable only on request', async () => {
+    const device = await createDeviceKey();
+    const bundle = await bundleWithLock(
+      P,
+      device,
+      await createDataKey(),
+      'one-1-pass',
+      ROUNDS_FAST,
+      MIN,
+    );
+    const inUse = defined(await openBundle(P, device, bundle, 'one-1-pass'));
+    expect(inUse.extractable).toBe(false);
+    expect(await extractable(inUse)).toBe(false);
+    const toWrap = defined(await openBundle(P, device, bundle, 'one-1-pass', true));
+    expect(toWrap.extractable).toBe(true);
+    expect(await extractable(toWrap)).toBe(true);
+    const plain = await bundleWithoutLock(P, device, await createDataKey());
+    const noLock = defined(await openBundle(P, device, plain));
+    expect(noLock.extractable).toBe(false);
+    expect(await extractable(noLock)).toBe(false);
+  });
+
+  it('openUserEntry: non-extractable by default, extractable only on request', async () => {
+    const entry = await createUserEntry(
+      P,
+      'anna',
+      'Annas Passphrase',
+      await createDataKey(),
+      ROUNDS_FAST,
+      MIN,
+    );
+    const inUse = defined(await openUserEntry(P, entry, 'Annas Passphrase'));
+    expect(inUse.extractable).toBe(false);
+    expect(await extractable(inUse)).toBe(false);
+    const toWrap = defined(await openUserEntry(P, entry, 'Annas Passphrase', true));
+    expect(toWrap.extractable).toBe(true);
+    expect(await extractable(toWrap)).toBe(true);
   });
 });
