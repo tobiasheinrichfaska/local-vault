@@ -1,7 +1,7 @@
 # Critical User Paths — local-vault
 
 **Purpose:** Core workflows that must not break. Audit validates these end-to-end.
-Status 2026-12-02: the logic, the first render and the gate's behaviour in a DOM (happy-dom, `tests/ui/gate-dom.test.tsx`) are covered by tests; what needs a real browser only on a device.
+Status 2026-12-02: the logic, the first render and the gate's behaviour in a DOM (happy-dom, `tests/ui/gate-dom.test.tsx`; users-mode gate: `tests/ui/vault-gate-users.test.tsx`) are covered by tests; what needs a real browser only on a device.
 
 - [ ] **First start opens without a password** — keys are made, the app shows, no error
   Test: `tests/io/vault.test.ts` (starting the vault); gate render: `tests/ui/vault-gate.test.tsx` (opening message only); the gate after start: `tests/ui/gate-dom.test.tsx`
@@ -24,7 +24,7 @@ Status 2026-12-02: the logic, the first render and the gate's behaviour in a DOM
 
 | Path | Impact | Audit Check |
 |---|---|---|
-| Closed vault throws on read/write | an empty value would be saved over real data | `tests/io/vault.test.ts` |
+| Closed vault throws on read/write | an empty value would be saved over real data | `tests/io/vault.test.ts`, `tests/io/close.test.ts` |
 | `close()` stores what is on its way, then drops key and data; nothing opens without unlock/login | locking without a reload must not lose a write or leave the key in use | `tests/io/close.test.ts` |
 | `sweepBlobs()` never removes a valid or in-progress blob | data loss in the blob store | `tests/io/sweep.test.ts` |
 | Store names start with the prefix | collisions with other apps on the same origin | `tests/io/config.test.ts` |

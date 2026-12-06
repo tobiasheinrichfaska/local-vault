@@ -175,6 +175,36 @@ Notizen: ______________________________
 **Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
 Notizen: ______________________________
 
+### T11 `close()` sperrt ohne Neuladen
+
+**Voraussetzung:** App mit einer Schaltfläche oder einem Aufruf für `close()`, App-Sperre an oder Users-Modus; ein gespeicherter Testwert.
+
+**Schritte:**
+
+1. Neuen Testwert eingeben und sofort `close()` auslösen (ohne vorher zu warten).
+2. Ohne die Seite neu zu laden versuchen, etwas zu lesen oder zu speichern.
+3. Mit Passwort (`unlock`) beziehungsweise Benutzer und Passphrase (`loginUser`) wieder öffnen.
+
+**Erwartung:** Nach `close()` schlagen Lesen und Schreiben mit einem Fehler fehl, es erscheinen keine Daten. Der Wert aus Schritt 1 ist nach dem Öffnen vorhanden (nichts ging verloren). Die Seite wurde nicht neu geladen; ein falsches Passwort wird abgelehnt.
+
+**Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
+Notizen: ______________________________
+
+### T12 `sweepBlobs()` räumt nur Verwaistes ab
+
+**Voraussetzung:** App mit großen Blobs (T7), ein gültiger Blob gespeichert; ein zweiter Blob, dessen Schreiben mitten im Vorgang abgebrochen wurde (Tab während des Schreibens schließen).
+
+**Schritte:**
+
+1. Belegten Speicher notieren (z. B. über die Speicheranzeige der App).
+2. `sweepBlobs()` beim Start aufrufen, bei nur einem offenen Tab.
+3. Speicher erneut ansehen und beide Blobs lesen.
+
+**Erwartung:** Der gültige Blob ist unverändert lesbar. Der Speicher sinkt um die Reste des abgebrochenen Schreibens. Läuft gleichzeitig ein Schreibvorgang in einem anderen Tab, wird dessen Blob nicht beschädigt.
+
+**Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
+Notizen: ______________________________
+
 ## Umgebung
 
 Pro Durchlauf eintragen: Gerät, Betriebssystem, Browser und Version, Paketversion (Git-Tag), Beispiel-App.

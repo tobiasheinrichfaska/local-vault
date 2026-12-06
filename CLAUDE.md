@@ -50,11 +50,12 @@ data and no app words. Public entry: `src/index.ts`.
 | `docs/api-mapping.md` | Every exported name: old name → new name → file (for migrating apps) |
 | `manual_tests/` | Human-tester instructions (README only so far) |
 | `src/index.ts` | Public entry: `createVault`, environments, components, config, texts, crypto pieces |
-| `src/logic/vault.ts`, `base64url.ts` | Crypto pieces: keys, sealed text, bundles, password check, re-lock rule (prefix is the first argument); rounds limits `DEFAULT_MIN_ROUNDS` (100 000) / `MAX_ROUNDS` (3 000 000) / `checkRounds` (written and read alike); users mode: `createUserEntry`, `openUserEntry`, `parseUsersBundle`, `userEntryToText`/`FromText`, `sameUser` (NFC) |
+| `src/logic/vault.ts`, `base64url.ts` | Crypto pieces: keys, sealed text, bundles, password check, re-lock rule (prefix is the first argument); rounds limits `DEFAULT_MIN_ROUNDS` (100 000) / `MAX_ROUNDS` (3 000 000) / `checkRounds` (written and read alike); users mode: `createUserEntry`, `openUserEntry`, `parseUsersBundle`, `userEntryToText`/`FromText`, `sameUser` (NFC); types `UserEntry` (one user's wrapped entry), `UsersBundle` (the stored key ring) |
 | `src/logic/config.ts`, `texts.ts` | `VaultConfig` + validation + store names; `VaultTexts` + English `DEFAULT_TEXTS` |
 | `src/io/vault.ts` | `createVault(config, env?)`: the vault instance (`Vault`): slots (text, in memory) and blobs (`putBytes`/`getBytes`/`getBytesChunks`/`removeBytes`/`listBytes`/`listBytesInfo`, bytes in IndexedDB, in blocks of `config.blobChunkSize`); `mode: 'users'` = key ring per user (`setupFirstUser`, `loginUser`, `addUser`, `removeUser`, `changeUserPassphrase`, `userEntry`, `joinWithEntry`); `close()` (locks without a reload), `sweepBlobs()` (orphaned blocks), `onExternalChange(listener)` (another tab started anew / changed the keys) |
 | `src/logic/lock.ts` | `RwLock`: shared/exclusive lock for async work (blob writes shared, sweep exclusive) where the environment has no `blobLock` |
 | `src/logic/blobs.ts` | Blobs in blocks, pure: `DEFAULT_BLOB_CHUNK` (2 MiB), `MAX_BLOB_CHUNK`, `checkChunkSize`, block keys (`~<name>#<gen>#<i>`, `CHUNK_MARK`), the authenticated data (`chunkSlot`, `headSlot`, `legacySlot`), the head (`BlobHead`, `headToBytes`/`headFromBytes`) |
+| `src/io/storage.ts` | `storageEstimate`, `requestPersistence`, `isQuotaError` (+ types `StorageEstimate`, `StorageNavigator`); work without `navigator.storage` |
 | `src/io/environment.ts` | `VaultEnvironment` (slots in localStorage; keys and blobs in IndexedDB `<prefix>-vault`, version 2; blob records `readBlob`/`writeBlob`/`removeBlob(s)`/`listBlobKeys`/`listBlobHeads`/`clearBlobs`; optional `blobLock` = Web Lock `<prefix>-vault-blobs` / `RwLock`, optional `signal` = `BroadcastChannel` `<prefix>-vault` / in memory), `browserEnvironment(prefix)`, `memoryEnvironment()`, `guardEnvironment` |
 | `src/ui/VaultGate.tsx`, `LockSettings.tsx`, `parts.tsx` | The gate, the lock settings card, shared pieces |
 | `tests/logic/`, `tests/io/`, `tests/ui/` | Unit tests (crypto, vault rules, config/prefix, two instances), `renderToString` smoke tests, DOM behaviour tests (happy-dom), coupling guard (no app words, no foreign imports) |
@@ -139,10 +140,14 @@ npm run build
 - **IndexedDB open while version 1 blocks (2026-12-06):** each operation opens the database anew; while an old version-1 tab blocks the upgrade, requests pile up and `vaultBlocked` can show although the upgrade would succeed a moment later. Roll all tabs forward together.
 - **`close()` waits (2026-12-02):** `close()` waits for a running key-ring/lock change and for pending writes; if IndexedDB hangs, `close()` hangs too (no timeout: abandoning it could let a late change land after closing).
 - **Behaviour changes of the 2026-12-02 audit (semver-relevant):** `setLock` now refuses passwords under 6 characters; a users ring that holds the same name twice (NFC/NFD) is refused as damaged; `getBytes`/`getBytesChunks` fail once the vault is closed; `rewrap` in device mode refuses (text `lockChangedElsewhere`) if another tab changed the bundle; "start anew" asks on the page (texts `startAnewYes`/`startAnewNo`) instead of `window.confirm`.
+- **`createVault` not in a render (2026-12-06):** do not call `createVault` in the app's render; make the instance outside the component or in `useMemo`, otherwise every render gets a new instance and the gate restarts in a loop.
+- **Waiting without a time limit (2026-12-06):** `unlock`/`loginUser` wait for pending writes without a time limit; if the storage hangs, the login hangs too.
+- **Web Lock fallback (2026-12-06):** if `navigator.locks.request` rejects, the fallback lock holds only within this page and only for that call; other tabs are then not covered.
+- **`exactOptionalPropertyTypes` (2026-12-06):** this repo itself compiles with the option; avoid setting optional fields of `texts`/config to an explicit `undefined` (leave them out instead).
 - **Not consumed by any app from a Git tag yet**; not published to npm; no tag.
 - The prefix is part of the encrypted data: changing it makes old data unreadable.
 - The re-lock after 5 minutes (`LOCK_AFTER_MINUTES`) is fixed, not configurable.
 - Forgotten password: no recovery; "start anew" discards the device's data.
 - The coupling guard forbids app words in `src/`.
 
-*Last updated: 2026-11-22 — `close()`, `sweepBlobs()`, `onExternalChange`, `slots: []`; before: review fixes (concurrent tabs, rounds limits, quota helpers), users mode (key ring)*
+*Last updated: 2026-12-06 — audit waves 1-5; before: `close()`, `sweepBlobs()`, `onExternalChange`, `slots: []`, review fixes (concurrent tabs, rounds limits, quota helpers), users mode (key ring)*

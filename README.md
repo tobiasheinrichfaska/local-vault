@@ -107,8 +107,9 @@ await vault.changeUserPassphrase('anna', 'old', 'new');
 vault.users(); // known also while locked
 ```
 
-Adding a user needs the logged-in user's passphrase once more (the data key stays non-extractable in
-use). For an app that keeps a user's entry on a **server** (so a wiped or new device can fill itself
+Adding a user needs the logged-in user's passphrase once more (the data key is unwrapped as
+extractable for a moment while a user is added or a passphrase changed; in device mode `setLock`,
+`removeLock` and a new app-lock password do the same; otherwise it stays non-extractable in use). For an app that keeps a user's entry on a **server** (so a wiped or new device can fill itself
 again): `vault.userEntry('anna')` is the entry as text (the server cannot unwrap it without the
 passphrase) and a fresh device takes it back with `vault.joinWithEntry(text, passphrase)`. The login
 secret the server checks must be derived apart from this key (the app's part). A stored bundle that
@@ -127,7 +128,7 @@ the references go, the garbage collector does the rest.
 anew (`change.kind === 'startAnew'`) or changed the keys — user added or removed, passphrase changed, app
 lock turned on or off (`'keys'`). The instance does not close itself: show a hint, call `close()`, and after a
 start anew reload. It uses a `BroadcastChannel` (`<prefix>-vault`); a browser without one neither announces
-nor hears. A custom `VaultEnvironment` may offer `blobLock` and `signal` for the same jobs.
+nor hears. A custom `VaultEnvironment` may offer `blobLock`, `nameLock` and `signal` for the same jobs; `nameLock(name, work)` serialises writes and removals of one blob name across tabs (the browser environment uses a Web Lock `<prefix>-vault-blob:<name>`), and an environment without it loses that cross-tab serialisation per name.
 
 Texts in another language: `createVault({ prefix, slots, texts: { opening: '…', ... } })` or the
 `texts` prop of the components; every field of `VaultTexts` has an English default
