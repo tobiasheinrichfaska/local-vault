@@ -389,14 +389,12 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
   // the queue) must not open the vault again.
   let closes = 0;
   // Ring/lock changes (`serial`): `keyGen` moves when a change has written (or may have written) the
-  // stored keys, `changes` counts the writes under way. A change that is only refused (user exists,
+  // stored keys, the chain (`keysIdle`) is the changes under way. A change that is only refused (user exists,
   // wrong passphrase ...) moves nothing. An opening takes `openGen` once the changes before it are
-  // finished and refuses to take over a state read or checked while a write ran (`keysMoved`).
+  // finished and refuses to take over a state read or checked while a write ran (`keysUnmoved`).
   let keyGen = 0;
-  let changes = 0;
   let anews = 0; // counts the start anews: a ring/bundle result from before one is dropped
   let openGen = 0;
-  const keysMoved = () => keyGen !== openGen || changes > 0;
   const keysIdle = async () => {
     for (;;) {
       const c = chain;
@@ -404,15 +402,21 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       if (c === chain) return;
     }
   };
+  /**
+   * After a read or check: waits for the key changes under way and tells whether any of them wrote
+   * since this opening took `openGen`. A change that only refused moves nothing (no new read needed).
+   */
+  const keysUnmoved = async () => {
+    await keysIdle();
+    return keyGen === openGen;
+  };
   /** The stored keys are written by `write`: counts it, and moves `keyGen` unless nothing was written. */
   const keyWrite = async <T extends { written: boolean }>(write: () => Promise<T>): Promise<T> => {
-    changes++;
     let result: T | undefined;
     try {
       result = await write();
       return result;
     } finally {
-      changes--;
       if (!result || result.written) keyGen++; // (a throw: it may have been written)
     }
   };
@@ -445,9 +449,13 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     loggedUser = undefined;
   }
 
-  async function openWith(data: CryptoKey, since: number): Promise<StartResult> {
+  const RETRY = Symbol('retry');
+  async function openWith(data: CryptoKey, since: number): Promise<StartResult | typeof RETRY> {
     if (!device || !bundle) return { kind: 'error', error: texts.notStarted };
     const { content, unreadable } = await loadContent(data);
+    if (staleOpening(since)) return { kind: 'error', error: texts.notOpen, reason: 'transient' };
+    // a lock change ran while the content was loaded: this bundle may be overtaken, never open on it
+    if (!(await keysUnmoved())) return RETRY;
     if (staleOpening(since)) return { kind: 'error', error: texts.notOpen, reason: 'transient' };
     opened = { device, bundle, data, content, unreadable };
     if (unreadable.size > 0) return { kind: 'error', error: texts.dataUnreadable };
@@ -458,8 +466,10 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     const { content, unreadable } = await loadContent(data);
     if (staleOpening(since)) return { kind: 'error', error: texts.notOpen, reason: 'transient' };
     // the entry was removed or replaced (ring change of this instance) while logging in
+    const unmoved = await keysUnmoved();
+    if (staleOpening(since)) return { kind: 'error', error: texts.notOpen, reason: 'transient' };
     const now = ring?.entries.find((e) => e.user === entry.user);
-    if (!now || now.iv !== entry.iv || now.ct !== entry.ct || keysMoved())
+    if (!now || now.iv !== entry.iv || now.ct !== entry.ct || !unmoved)
       return { kind: 'error', error: texts.ringChanged, reason: 'transient' };
     opened = { data, content, unreadable };
     loggedUser = entry.user;
@@ -876,7 +886,6 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     announce('startAnew');
   }
 
-  const RETRY = Symbol('retry');
   async function startOnce(): Promise<StartResult | typeof RETRY> {
     const since = epoch;
     // what is waiting to be written belongs to the open state: store it, never drop it
@@ -891,7 +900,9 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
         // a start anew (or close) ran while reading: this is the old state, never take it over
         if (staleOpening(since))
           return { kind: 'error', error: texts.notOpen, reason: 'transient' };
-        if (keysMoved()) return RETRY;
+        if (!(await keysUnmoved())) return RETRY;
+        if (staleOpening(since))
+          return { kind: 'error', error: texts.notOpen, reason: 'transient' };
         damaged = false;
         if (stored === undefined) {
           ring = undefined;
@@ -912,7 +923,8 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       const deviceKey = await environment.deviceKey();
       const storedBundle = await environment.readBundle();
       if (staleOpening(since)) return { kind: 'error', error: texts.notOpen, reason: 'transient' };
-      if (keysMoved()) return RETRY;
+      if (!(await keysUnmoved())) return RETRY;
+      if (staleOpening(since)) return { kind: 'error', error: texts.notOpen, reason: 'transient' };
       device = deviceKey;
       const read = parseBundle(prefix, storedBundle, minRounds);
       if (storedBundle !== undefined && !read) return { kind: 'error', error: texts.keyDamaged };
@@ -971,7 +983,8 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
           // unsaved slot values must reach the storage before the content is read from it; from then
           // on a write is refused until the content is read (never accepted and then lost)
           await settleAndClose();
-          return await openWith(data, since);
+          const r = await openWith(data, since);
+          return r === RETRY ? { kind: 'error', error: texts.ringChanged, reason: 'transient' } : r;
         } catch (error) {
           return unreachable(error);
         }
