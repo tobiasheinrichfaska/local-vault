@@ -13,7 +13,7 @@ that opens the vault before the app and locks again after 5 minutes in the backg
 card for the app lock. Extracted 2026-11-21 from the web app where it originated, so that several
 apps can share one implementation. **Status (2026-11-21): ported with an English API and an instance
 API (`createVault`), users mode (key ring) and blobs on `main`, review fixes 2026-11-22 (concurrent
-tabs, PBKDF2 round limits, quota errors), `close()`, `sweepBlobs()`, `onExternalChange`, empty `slots` (2026-11-22), 397 tests, blobs in blocks (W4), audit waves 2026-12-02 … 16; consumed by no app from a Git tag yet, not published to npm.** Old →
+tabs, PBKDF2 round limits, quota errors), `close()`, `sweepBlobs()`, `onExternalChange`, empty `slots` (2026-11-22), 398 tests, blobs in blocks (W4), audit waves 2026-12-02 … 17; consumed by no app from a Git tag yet, not published to npm.** Old →
 new names: [`docs/api-mapping.md`](docs/api-mapping.md).
 
 **Platform:** web (IndexedDB, localStorage, Web Crypto; not for React Native native builds)
@@ -87,7 +87,7 @@ defaults.
 ```bash
 npm install
 npm run typecheck
-npm test            # 397 tests on 2026-12-06; io includes fake-indexeddb; UI behaviour tests (tests/ui/gate-dom.test.tsx) use happy-dom + @testing-library/react per file comment
+npm test            # 398 tests on 2026-12-06; io includes fake-indexeddb; UI behaviour tests (tests/ui/gate-dom.test.tsx) use happy-dom + @testing-library/react per file comment
 npm run format:check
 npm run build
 ```
@@ -119,7 +119,7 @@ npm run build
   is open); until then they take room. Calls on one name are serialised per vault instance and, where Web Locks exist, across tabs (Web Lock `<prefix>-vault-blob:<name>`; otherwise per instance only; see "One tab per app"). Each block is its own IndexedDB transaction on a freshly opened connection (about 100 for
   200 MB): slower than one big put, not measured. Old one-piece blobs are listed by reading them whole
   (`listBytesInfo`) until they are replaced. A rollback to an older complete state (old head + its blocks
-  put back) is not detected; the data key is the only authenticity anchor. New-format heads read as unopenable
+  put back) is not detected; the data key is the only authenticity anchor. Someone who can write the storage (without the key) can put an old, authentic head back; `sweepBlobs()` or the next `putBytes` of that name then takes the blocks of the newer generation for orphans and deletes them, so a reversible manipulation becomes final data loss. "The sweep never removes the blocks of a valid head" holds for the head stored at that moment. New-format heads read as unopenable
   in the code of before W4 (never silently wrong), and that code must not be mixed with this one on the same
   database. Not tried in a real browser (iOS Safari quotas, memory of a phone).
 - **Users mode (2026-11-21):** tested in memory only; adding or changing a user unwraps the data key as
@@ -145,6 +145,7 @@ npm run build
 - **Waiting without a time limit (2026-12-06):** every opening (`startVault`, `unlock`, `loginUser`, `setupFirstUser`, `joinWithEntry`) waits without a time limit for a start anew under way, for the ring/lock changes on their way (`opens` waits in `keysIdle` for the change chain) and for pending writes; if the storage hangs, or a ring/lock change hangs, every opening hangs behind it (no timeout: abandoning could let a stale state be opened). `startVault` reads again (up to 5 times) when a key write ran during its reading and then answers `ringChanged` with the vault still closed.
 - **Web Lock fallback (2026-12-06):** if `navigator.locks.request` rejects, the fallback lock holds only within this page and only for that call; other tabs are then not covered.
 - **`exactOptionalPropertyTypes` (2026-12-06):** this repo itself compiles with the option; avoid setting optional fields of `texts`/config to an explicit `undefined` (leave them out instead).
+- **Attacks without the key (2026-12-06, audit wave 17; no code, a fix needs a format change):** (a) old slot text can be put back (rollback) or a slot deleted (`readSlot` returns `null`, the app sees "empty"), unnoticed. (b) An OLD device bundle (from before the app lock) put back opens the vault without a password prompt (password layer bypassed; needs a copy of an old bundle; with access to the device key everything is outside the model). In users mode there is no device anchor: an attacker can replace ring and slots completely, the login then fails visibly. (c) User names allow zero-width, bidi and homoglyph characters (NFC only, no NFKC; spoofing in lists is the app's business); lone surrogates in a password are encoded as U+FFFD, so different passwords can collide. (d) IVs are 96 bit random with no cap per key; without key rotation the 2^32 bound is theoretical, not reachable in practice.
 - **Not consumed by any app from a Git tag yet**; not published to npm; no tag.
 - The prefix is part of the encrypted data: changing it makes old data unreadable.
 - The re-lock after 5 minutes (`LOCK_AFTER_MINUTES`) is fixed, not configurable.

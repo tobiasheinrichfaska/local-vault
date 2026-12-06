@@ -1162,7 +1162,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       const heads = await environment.listBlobHeads();
       stillOpen(o);
       for (const { name, record } of heads) {
-        if (!name.startsWith(startsWith)) continue;
+        if (!name.startsWith(startsWith) || !isBlobName(name)) continue;
         let size = 0;
         if (record.v === undefined) size = Math.max(0, record.ct.byteLength - GCM_TAG);
         else {
