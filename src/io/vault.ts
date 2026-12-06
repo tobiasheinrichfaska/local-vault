@@ -777,6 +777,8 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       if (usersMode) {
         try {
           const stored = await environment.readBundle();
+          // a start anew (or close) ran while reading: this is the old state, never take it over
+          if (staleOpening(since)) return { kind: 'error', error: texts.notOpen };
           damaged = false;
           if (stored === undefined) {
             ring = undefined;
@@ -794,17 +796,21 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
         }
       }
       try {
-        device = await environment.deviceKey();
+        const deviceKey = await environment.deviceKey();
         const storedBundle = await environment.readBundle();
+        if (staleOpening(since)) return { kind: 'error', error: texts.notOpen };
+        device = deviceKey;
         const read = parseBundle(prefix, storedBundle, minRounds);
         if (storedBundle !== undefined && !read) return { kind: 'error', error: texts.keyDamaged };
         if (!read) {
           // first start: put-if-absent in one step, so a second tab starting at the same moment
           // takes this key instead of making another one (two keys = one tab's data unreadable)
-          const fresh = await bundleWithoutLock(prefix, device, await createDataKey());
+          const fresh = await bundleWithoutLock(prefix, deviceKey, await createDataKey());
+          if (staleOpening(since)) return { kind: 'error', error: texts.notOpen };
           const result = await environment.updateBundle((stored) =>
             stored === undefined ? fresh : undefined,
           );
+          if (staleOpening(since)) return { kind: 'error', error: texts.notOpen };
           const now = parseBundle(prefix, result.value, minRounds);
           if (!now) return { kind: 'error', error: texts.keyDamaged };
           bundle = now;

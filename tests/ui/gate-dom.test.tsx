@@ -8,6 +8,7 @@ import { createVault, type Vault } from '../../src/io/vault.ts';
 import { LockSettings } from '../../src/ui/LockSettings.tsx';
 import { VaultGate } from '../../src/ui/VaultGate.tsx';
 import type { VaultConfig } from '../../src/logic/config.ts';
+import type { VaultTexts } from '../../src/logic/texts.ts';
 
 const CONFIG: VaultConfig = { prefix: 'app', slots: ['data'] };
 const USERS: VaultConfig = { prefix: 'app', slots: ['data'], mode: 'users' };
@@ -405,5 +406,88 @@ describe('lock settings', () => {
     expect(current!.getAttribute('aria-invalid')).toBe('true');
     expect(password!.getAttribute('aria-invalid')).toBeNull();
     expect(repeat!.getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('an explicit undefined in the texts override keeps the default (no crash)', async () => {
+    const vault = createVault(CONFIG, memoryEnvironment());
+    await vault.startVault();
+    await vault.setLock(PASSWORD, undefined, ROUNDS);
+    render(
+      <LockSettings
+        vault={vault}
+        texts={{ lockOnInfo: undefined } as unknown as Partial<VaultTexts>}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Change password' })).toBeTruthy();
+  });
+
+  it('a wrong current password still marks its field when the app overrides that text', async () => {
+    const vault = createVault(CONFIG, memoryEnvironment());
+    await vault.startVault();
+    await vault.setLock(PASSWORD, undefined, ROUNDS);
+    const { container } = render(
+      <LockSettings vault={vault} texts={{ wrongCurrentPassword: 'Aktuelles Passwort falsch.' }} />,
+    );
+    const [current, password, repeat] = Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[type=password]'),
+    );
+    fireEvent.change(current!, { target: { value: 'not it' } });
+    fireEvent.change(password!, { target: { value: 'another long one' } });
+    fireEvent.change(repeat!, { target: { value: 'another long one' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
+    await screen.findByRole('alert');
+    expect(current!.getAttribute('aria-invalid')).toBe('true');
+    expect(password!.getAttribute('aria-invalid')).toBeNull();
+  });
+});
+
+describe('gate: overridden texts and focus', () => {
+  it('setup: a refused user name marks the user field although the app overrides that text', async () => {
+    render(
+      <VaultGate
+        vault={createVault(USERS, memoryEnvironment())}
+        texts={{ invalidUser: 'Name ungültig.' }}
+      >
+        <p>x</p>
+      </VaultGate>,
+    );
+    await screen.findByText('Set up', { selector: 'h2' });
+    const user = screen.getByLabelText('User');
+    type('User', 'x'.repeat(65));
+    type('Password', 'long enough');
+    type('Repeat password', 'long enough');
+    fireEvent.click(screen.getByRole('button', { name: 'Set up' }));
+    await screen.findByRole('alert');
+    expect(user.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('"Start anew": while it runs, focus stays inside the question (Escape is ignored then)', async () => {
+    const env = await lockedEnv();
+    const vault = createVault(CONFIG, env);
+    vi.spyOn(vault, 'startAnew').mockReturnValue(new Promise(() => {}));
+    gate(vault);
+    await screen.findByText('Locked');
+    fireEvent.click(screen.getByRole('button', { name: 'Start anew' }));
+    const yes = screen.getByRole('button', { name: 'Yes, discard it' });
+    yes.focus();
+    fireEvent.click(yes);
+    const dialog = screen.getByRole('alertdialog');
+    expect((yes as HTMLButtonElement).disabled).toBe(true);
+    expect(document.activeElement).toBe(dialog);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).not.toBeNull();
+  });
+
+  it('a failing "Start anew" moves focus to the error card instead of losing it', async () => {
+    const env = await lockedEnv();
+    const vault = createVault(CONFIG, env);
+    vi.spyOn(vault, 'startAnew').mockRejectedValue(new Error('disk gone'));
+    gate(vault);
+    await screen.findByText('Locked');
+    fireEvent.click(screen.getByRole('button', { name: 'Start anew' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, discard it' }));
+    await screen.findByText('disk gone');
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.textContent).toContain('disk gone');
   });
 });

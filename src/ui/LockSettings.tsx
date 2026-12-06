@@ -1,7 +1,7 @@
 // Settings for the app lock: turn it on, lock now, change the password, turn it off. Render it
 // inside the open vault only (inside `VaultGate`).
 import { useId, useState } from 'react';
-import type { VaultTexts } from '../logic/texts.ts';
+import { mergeTexts, type VaultTexts } from '../logic/texts.ts';
 import { LOCK_AFTER_MINUTES, checkPassword } from '../logic/vault.ts';
 import type { Vault } from '../io/vault.ts';
 import { Card, ErrorLine, PasswordField, errorText, ui } from './parts.tsx';
@@ -17,7 +17,7 @@ export function LockSettings(props: LockSettingsProps) {
 }
 
 function DeviceLockSettings({ vault, texts: override }: LockSettingsProps) {
-  const texts = override ? { ...vault.texts, ...override } : vault.texts;
+  const texts = override ? mergeTexts(vault.texts, override) : vault.texts;
   const [, refresh] = useState(0);
   const [current, setCurrent] = useState('');
   const [password, setPassword] = useState('');
@@ -37,7 +37,9 @@ function DeviceLockSettings({ vault, texts: override }: LockSettingsProps) {
     action()
       .then((problem) => {
         if (problem) {
-          setErrorField(problem === texts.wrongCurrentPassword ? 'current' : undefined);
+          // the vault reports its own text, the app's override only changes what the page shows
+          const own = problem === vault.texts.wrongCurrentPassword;
+          setErrorField(own || problem === texts.wrongCurrentPassword ? 'current' : undefined);
           setError(problem);
         } else {
           setInfo(done);
