@@ -97,6 +97,8 @@ the lower end, tests only), one entry per user. User names are stored NFC-normal
 Nothing opens without a login; the device key plays no part. The gate shows a set-up (first user) and a
 login (user + passphrase); `LockSettings` renders nothing in this mode.
 
+When the start fails, the gate looks at `StartResult.reason`: for a missing Web Crypto or IndexedDB (`cryptoUnavailable`, `storageUnavailable`) it shows only the message; for a transient failure (`transient`: a `close()`, a start anew or a key change got in the way) a "Try again" button (text `retry`); otherwise the hint and "Start anew".
+
 ```ts
 await vault.startVault(); // { kind: 'setup' } | { kind: 'locked' } | { kind: 'error', … }
 await vault.setupFirstUser('anna', 'a long passphrase');

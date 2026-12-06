@@ -61,7 +61,7 @@ public entry `src/index.ts`. Behaviour is the same except for the deliberate cha
 | (new)                         | `VaultEnvironment.listBlobHeads()`, `listBlobKeys(prefix?)`, `removeBlobs(keys)`, `StoredBlob` | `io/environment.ts` | Records of the blob store (heads / old pieces, any key, many removals); `listBlobInfo`/`listBlobs` of the first version are gone                                 |
 | (new)                         | `storageEstimate()`, `requestPersistence()`, `isQuotaError(e)`                                 | `io/storage.ts`     | `navigator.storage` helpers (unknown/false without it); recognise a full storage                                                                                 |
 | (new)                         | `createVault(config, env?)`                                                                    | `io/vault.ts`       | Makes a vault instance                                                                                                                                           |
-| `StartResult`                 | `StartResult`                                                                                  | `io/vault.ts`       | `open`, `locked`, `setup` (users mode, nothing stored yet) or `error`                                                                                            |
+| `StartResult`                 | `StartResult`                                                                                  | `io/vault.ts`       | `open`, `locked`, `setup` (users mode, nothing stored yet) or `error` (optional `reason`: `cryptoUnavailable`, `storageUnavailable`, `transient`)                |
 | (new)                         | `Vault`                                                                                        | `io/vault.ts`       | The instance type                                                                                                                                                |
 | `startVault(env)`             | `vault.startVault()`                                                                           | `io/vault.ts`       | Starts; the environment is given to `createVault`                                                                                                                |
 | `unlock(password)`            | `vault.unlock(password)`                                                                       | `io/vault.ts`       | Unlock with the app lock on                                                                                                                                      |
@@ -94,7 +94,7 @@ public entry `src/index.ts`. Behaviour is the same except for the deliberate cha
 The German strings of the original now belong to the app (its `VAULT_TEXTS`). Fields: `title`
 (app name above the gate), `opening`, `lockedTitle`, `passwordLabel`, `unlockButton`, `unlocking`,
 `wrongPassword`, `forgottenHint`, `startAnewButton`, `startAnewConfirmLocked`, `errorTitle`,
-`errorHint`, `startAnewConfirmError`, `dismissErrors`, `lockTitle`, `lockOnInfo(minutes)`,
+`errorHint`, `startAnewConfirmError`, `retry` (new: the gate's "Try again" button for a transient start error), `dismissErrors`, `lockTitle`, `lockOnInfo(minutes)`,
 `lockOffInfo`, `currentPassword`, `newPassword`, `repeatPassword`, `turnOnButton`,
 `changePasswordButton`, `turnOffButton`, `lockNowButton`, `busy`, `lockTurnedOn`,
 `passwordChanged`, `lockTurnedOff`; returned messages: `notStarted`, `notOpen`, `slotUnreadable`,

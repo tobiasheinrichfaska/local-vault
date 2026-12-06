@@ -3,7 +3,11 @@
 // The vault is a real one over `memoryEnvironment()`.
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { memoryEnvironment, type VaultEnvironment } from '../../src/io/environment.ts';
+import {
+  browserEnvironment,
+  memoryEnvironment,
+  type VaultEnvironment,
+} from '../../src/io/environment.ts';
 import { createVault, type Vault } from '../../src/io/vault.ts';
 import { LockSettings } from '../../src/ui/LockSettings.tsx';
 import { VaultGate } from '../../src/ui/VaultGate.tsx';
@@ -15,9 +19,9 @@ const USERS: VaultConfig = { prefix: 'app', slots: ['data'], mode: 'users' };
 const ROUNDS = 100_000; // the lowest the vault accepts: keeps the tests quick
 const PASSWORD = 'correct horse';
 
-const gate = (vault: Vault) =>
+const gate = (vault: Vault, texts?: Partial<VaultTexts>) =>
   render(
-    <VaultGate vault={vault}>
+    <VaultGate vault={vault} {...(texts ? { texts } : {})}>
       <p>APP-CONTENT</p>
     </VaultGate>,
   );
@@ -184,7 +188,11 @@ describe('gate: no encryption / no IndexedDB', () => {
     it(`${key}: shows the text, no "Start anew" card and no hint`, async () => {
       const vault = createVault(CONFIG, memoryEnvironment());
       const text = vault.texts[key];
-      vi.spyOn(vault, 'startVault').mockResolvedValue({ kind: 'error', error: text });
+      vi.spyOn(vault, 'startVault').mockResolvedValue({
+        kind: 'error',
+        error: text,
+        reason: key === 'cryptoUnavailable' ? 'cryptoUnavailable' : 'storageUnavailable',
+      });
       gate(vault);
       await screen.findByText(text);
       expect(screen.queryByText('APP-CONTENT')).toBeNull();
@@ -193,13 +201,48 @@ describe('gate: no encryption / no IndexedDB', () => {
     });
   }
 
-  it('wrapped storage error with the IndexedDB text: no "Start anew" either', async () => {
-    const vault = createVault(CONFIG, memoryEnvironment());
-    const text = vault.texts.storageUnreachable(vault.texts.indexedDbUnavailable);
-    vi.spyOn(vault, 'startVault').mockResolvedValue({ kind: 'error', error: text });
+  it('a real start without IndexedDB (browser environment): no "Start anew" either', async () => {
+    vi.stubGlobal('indexedDB', undefined);
+    const vault = createVault(CONFIG, browserEnvironment('gate'));
     gate(vault);
-    await screen.findByText(text);
+    await screen.findByText(new RegExp(vault.texts.indexedDbUnavailable));
     expect(screen.queryByRole('button', { name: 'Start anew' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('empty text overrides do not hide the card of a real data problem', async () => {
+    const env = memoryEnvironment();
+    const vault = createVault(CONFIG, env);
+    env.write(vault.storageName('data'), 'plain');
+    gate(vault, { indexedDbUnavailable: '', cryptoUnavailable: '' });
+    await screen.findByText('Data not opened');
+    expect(screen.getByRole('button', { name: 'Start anew' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('a transient failure offers "Try again" (no "Start anew"), which starts the vault again', async () => {
+    const vault = createVault(CONFIG, memoryEnvironment());
+    const start = vi
+      .spyOn(vault, 'startVault')
+      .mockResolvedValueOnce({ kind: 'error', error: vault.texts.ringChanged, reason: 'transient' })
+      .mockResolvedValueOnce({ kind: 'open' });
+    gate(vault);
+    await screen.findByText(vault.texts.ringChanged);
+    expect(screen.queryByRole('button', { name: 'Start anew' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByText('APP-CONTENT');
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  it('"Try again" uses the text override', async () => {
+    const vault = createVault(CONFIG, memoryEnvironment());
+    vi.spyOn(vault, 'startVault').mockResolvedValue({
+      kind: 'error',
+      error: 'x',
+      reason: 'transient',
+    });
+    gate(vault, { retry: 'Nochmal' });
+    await screen.findByRole('button', { name: 'Nochmal' });
   });
 
   it('a real crypto-less start (no crypto.subtle) shows the text through the gate', async () => {

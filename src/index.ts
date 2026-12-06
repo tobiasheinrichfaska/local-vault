@@ -1,11 +1,18 @@
 // Public entry of local-vault: the vault, its environments, the React gate and the pure logic.
 
 // The vault
-export { createVault, type ExternalChange, type StartResult, type Vault } from './io/vault.ts';
+export {
+  createVault,
+  type ExternalChange,
+  type StartErrorReason,
+  type StartResult,
+  type Vault,
+} from './io/vault.ts';
 export {
   browserEnvironment,
   guardEnvironment,
   memoryEnvironment,
+  StorageUnavailableError,
   type BundleUpdate,
   type StoredBlob,
   type VaultEnvironment,

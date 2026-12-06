@@ -20,6 +20,7 @@ export interface VaultTexts {
   errorTitle: string;
   errorHint: string;
   startAnewConfirmError: string;
+  retry: string;
   dismissErrors: string;
 
   // Users mode (key ring): the gate
@@ -99,6 +100,7 @@ export const DEFAULT_TEXTS: VaultTexts = {
     'The data stays as it is. Only once it is given up: "Start anew" discards it and sets the ' +
     'device up again.',
   startAnewConfirmError: 'Discard the data on this device for good and set it up again?',
+  retry: 'Try again',
   dismissErrors: 'Read',
 
   userLabel: 'User',

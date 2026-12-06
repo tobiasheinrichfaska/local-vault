@@ -125,6 +125,7 @@ describe('missing browser APIs give texts, not TypeErrors', () => {
       expect(await v.startVault()).toEqual({
         kind: 'error',
         error: DEFAULT_TEXTS.cryptoUnavailable,
+        reason: 'cryptoUnavailable',
       });
     } finally {
       if (saved) Object.defineProperty(globalThis, 'crypto', saved);

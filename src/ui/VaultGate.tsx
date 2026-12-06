@@ -327,17 +327,21 @@ export function VaultGate({ vault, texts: override, children }: VaultGateProps) 
   const [start, setStart] = useState<StartResult | undefined>();
   const [errors, setErrors] = useState<readonly string[]>([]);
 
+  // (`attempt` counts the "Try again" presses: each one starts the vault anew)
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let gone = false;
     vault
       .startVault()
       .then((s) => !gone && setStart(s))
       .catch((error: unknown) => !gone && setStart({ kind: 'error', error: errorText(error) }));
-    const off = vault.onError((e) => setErrors((old) => [...old.slice(-2), e]));
     return () => {
       gone = true;
-      off();
     };
+  }, [vault, attempt]);
+  useEffect(() => {
+    const off = vault.onError((e) => setErrors((old) => [...old.slice(-2), e]));
+    return off;
   }, [vault]);
 
   // With the lock on: back after some minutes in the background → locked again.
@@ -378,15 +382,29 @@ export function VaultGate({ vault, texts: override, children }: VaultGateProps) 
     );
   }
   if (start.kind === 'error') {
+    // By the structured `reason`, never by comparing texts (an app's text can be anything, even empty).
     // Without encryption or IndexedDB nothing was read and nothing is wrong with the data: giving it
-    // up would not help, so neither the hint nor the "Start anew" card is offered.
-    const environmentProblem =
-      start.error === texts.cryptoUnavailable || start.error.includes(texts.indexedDbUnavailable);
+    // up would not help, so neither the hint nor the "Start anew" card is offered. A transient failure
+    // (closed, started anew or keys changed meanwhile) is answered by trying again, not by discarding data.
+    const reason = start.reason;
+    const environmentProblem = reason === 'cryptoUnavailable' || reason === 'storageUnavailable';
     return frame(
       <ErrorView>
         <Card title={texts.errorTitle}>
           <ErrorLine>{start.error}</ErrorLine>
-          {!environmentProblem && (
+          {reason === 'transient' && (
+            <button
+              type="button"
+              style={ui.button}
+              onClick={() => {
+                setStart(undefined);
+                setAttempt((n) => n + 1);
+              }}
+            >
+              {texts.retry}
+            </button>
+          )}
+          {!environmentProblem && reason !== 'transient' && (
             <>
               <p style={ui.small}>{texts.errorHint}</p>
               <StartAnew

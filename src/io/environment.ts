@@ -104,6 +104,14 @@ function keyedLock(): <T>(key: string, work: () => Promise<T>) => Promise<T> {
   };
 }
 
+/** IndexedDB is missing: the page cannot keep a vault at all (the vault reports it as `reason`). */
+export class StorageUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StorageUnavailableError';
+  }
+}
+
 const STORE = 'vault';
 const BLOBS = 'blobs';
 /** 1: the key bundle (store `vault`); 2: adds the store `blobs`. */
@@ -159,7 +167,8 @@ export function browserEnvironment(
 
   function openDb(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
-      if (typeof indexedDB === 'undefined') return reject(new Error(messages.indexedDbUnavailable));
+      if (typeof indexedDB === 'undefined')
+        return reject(new StorageUnavailableError(messages.indexedDbUnavailable));
       const request = indexedDB.open(dbName, DB_VERSION);
       let blocked = false;
       // another tab (or an older version of the app) still holds version 1 open: say so, don't wait for ever
@@ -179,7 +188,8 @@ export function browserEnvironment(
         request.result.onversionchange = () => request.result.close();
         resolve(request.result);
       };
-      request.onerror = () => reject(request.error ?? new Error(messages.indexedDbUnavailable));
+      request.onerror = () =>
+        reject(request.error ?? new StorageUnavailableError(messages.indexedDbUnavailable));
     });
   }
 

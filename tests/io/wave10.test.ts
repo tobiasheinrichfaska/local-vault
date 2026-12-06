@@ -2,6 +2,7 @@
 // (2) the same for unlock/loginUser on an open vault; (3) addUser does not hand a dead data key on
 // after a start anew; (4) putBytes refuses anything but bytes before it writes.
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_TEXTS } from '../../src/logic/texts.ts';
 import { memoryEnvironment } from '../../src/io/environment.ts';
 import { createVault } from '../../src/io/vault.ts';
 
@@ -130,8 +131,11 @@ describe('addUser after start anew and a new setup', () => {
     await pause(30);
     release();
     await again;
-    // refused, whichever way: the stored bundle is another one now (never wrapped into the new ring)
-    expect(await add).toBeDefined();
+    // The openings wait for the change on its way (`keysIdle`), so the new setup writes its ring only
+    // after the add has run. By then "start anew" has removed the stored bundle: the add finds nothing
+    // stored and is refused with `notStarted` (never `ringChanged`, which needs a ring of another
+    // setup to be there already). Either way the dead data key is never wrapped into the new ring.
+    expect(await add).toBe(DEFAULT_TEXTS.notStarted);
     expect(v.users()).toEqual(['alice']);
     const w = createVault(ucfg, base);
     await w.startVault();
