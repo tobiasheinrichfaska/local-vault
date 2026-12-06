@@ -160,6 +160,15 @@ export const DEFAULT_TEXTS: VaultTexts = {
   entryUnreadable: 'The key entry cannot be read.',
 };
 
+/** `base` with the entries of `override` on top; an entry whose value is `undefined` keeps the base text. */
+export function mergeTexts(base: VaultTexts, override?: Partial<VaultTexts>): VaultTexts {
+  const merged: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(override ?? {})) {
+    if (value !== undefined) merged[key] = value;
+  }
+  return merged as unknown as VaultTexts;
+}
+
 export function resolveTexts(texts?: Partial<VaultTexts>): VaultTexts {
-  return { ...DEFAULT_TEXTS, ...texts };
+  return mergeTexts(DEFAULT_TEXTS, texts);
 }

@@ -80,10 +80,14 @@ export interface Vault {
   storageName(slot: string): string;
   /**
    * Before the app shows anything: the device key, the data key (made on the very first start) and,
-   * without the app lock, the data. With the lock on: `locked` until `unlock`.
+   * without the app lock, the data. With the lock on: `locked` until `unlock`. In users mode the
+   * result is `setup` (no ring yet: `setupFirstUser` / `joinWithEntry`) or `locked` (`loginUser`).
+   * Call it again after `close()` or `onExternalChange`. The `StartResult` is what counts: with an
+   * error result such as `dataUnreadable`, `isVaultOpen()` is still true (for the readable slots), so
+   * never act on `isVaultOpen()` alone.
    */
   startVault(): Promise<StartResult>;
-  /** With the app lock on; `false` for a wrong password. (Device mode.) */
+  /** With the app lock on; `false` for a wrong password (no error text). (Device mode.) */
   unlock(password: string): Promise<StartResult | false>;
   // ---- users mode (`config.mode === 'users'`): a key ring, the data key wrapped per user by his passphrase
   /** The first user: makes the data key, wraps it for him and opens. */
@@ -142,7 +146,8 @@ export interface Vault {
   // content. Blobs of the earlier format (one piece) stay readable and are replaced on the next put.
   // Unlike slots they are not held in memory: every call goes to the storage. They stay apart from
   // the slots (a slot name has no `:`), and "start anew" removes them with the slots. All of them
-  // throw while the vault is closed. Calls on one name run one after another (per vault instance).
+  // throw while the vault is closed. Calls on one name run one after another (per instance, and across
+  // tabs where Web Locks exist).
   /**
    * Stores the bytes encrypted; resolves when stored, rejects when the browser does not store them
    * (the old content is then still there). The browser's own error stays as `error.cause`
@@ -156,6 +161,9 @@ export interface Vault {
    */
   getBytes(name: string): Promise<Uint8Array | undefined>;
   /**
+   * Throws at once, at the call, for an invalid name or a closed vault; after that errors (a bad or
+   * missing block, a vault closed meanwhile) come while iterating.
+   *
    * The same blob block by block (an old one-piece blob comes as one piece), for a large file that
    * should not be held whole in memory. Every block is checked before it is given, but whether the
    * blob is complete is only known at the end: the iteration throws at a missing or changed block —
@@ -213,10 +221,19 @@ export interface Vault {
   onExternalChange(listener: (change: ExternalChange) => void): () => void;
   /** Locks now: closes (see `close`), then reloads the page. */
   lockNow(): void;
-  /** Gives up this device's data (unreadable, or the password forgotten): empty, under a new data key. */
+  /**
+   * Gives up this device's data (unreadable, or the password forgotten): empty, under a new data key;
+   * the blobs are removed too. In users mode it goes back to the setup (no ring, the first user is
+   * made anew). Other tabs hear it through `onExternalChange` (`startAnew`).
+   */
   startAnew(): Promise<void>;
-  /** The app lock on (or a new password); returns the reason when it failed, otherwise undefined. */
+  /**
+   * The app lock on (or a new password; `current` is the old one when the lock is already on);
+   * returns the reason when it failed (a password under 6 characters, a wrong `current`), otherwise
+   * undefined. Never changes the data key.
+   */
   setLock(password: string, current?: string, rounds?: number): Promise<string | undefined>;
+  /** The app lock off; returns the reason when refused (a wrong `current` password), otherwise undefined. */
   removeLock(current: string): Promise<string | undefined>;
 }
 
@@ -240,9 +257,10 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
   validateConfig(config);
   const { prefix } = config;
   const texts = resolveTexts(config.texts);
+  const slots: readonly string[] = [...config.slots]; // a later change of the app's array changes nothing
   const environment = guardEnvironment(prefix, env ?? browserEnvironment(prefix, texts));
   const name = (slot: string) => {
-    if (!config.slots.includes(slot)) throw new Error(`Unknown slot: "${slot}"`);
+    if (!slots.includes(slot)) throw new Error(`Unknown slot: "${slot}"`);
     return storageName(prefix, slot);
   };
 
@@ -314,7 +332,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
   async function loadContent(data: CryptoKey) {
     const content = new Map<string, string | null>();
     const unreadable = new Set<string>();
-    for (const slot of config.slots) {
+    for (const slot of slots) {
       const raw = environment.read(name(slot));
       if (raw === null) content.set(slot, null);
       // plain: never read — that would be a way back to unencrypted
@@ -434,11 +452,11 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
         const [slot, value] = next.value;
         waiting.delete(slot);
         const o = opened;
-        if (!o) return waiting.clear();
+        if (!o) continue;
         try {
           const sealed = await sealText(prefix, o.data, name(slot), value);
           // started anew (or closed) while sealing: this value belongs to the old key, never write it
-          if (opened !== o) return waiting.clear();
+          if (opened !== o) continue;
           environment.write(name(slot), sealed);
         } catch (error) {
           report(texts.notSaved(message(error)));
@@ -587,7 +605,13 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
    */
   async function headMoved(o: Opened, name: string, gen: string): Promise<boolean> {
     stillOpen(o);
-    const record = await environment.readBlob(name);
+    let record: Awaited<ReturnType<typeof environment.readBlob>>;
+    try {
+      record = await environment.readBlob(name);
+    } catch {
+      // cannot re-read: the caller reports its original error
+      return false;
+    }
     stillOpen(o);
     if (!record || record.v !== HEAD_VERSION) return true;
     try {
@@ -970,7 +994,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       loggedUser = undefined;
       await (running ?? Promise.resolve());
       await Promise.all([...writing]);
-      for (const slot of config.slots) environment.remove(name(slot));
+      for (const slot of slots) environment.remove(name(slot));
       // exclusive: no blob write of another tab is half-way while the records go
       await withBlobLock('exclusive', () => environment.clearBlobs());
       if (usersMode) {

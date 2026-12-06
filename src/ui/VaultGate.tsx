@@ -1,12 +1,16 @@
 // Before the app: the vault opens. With the app lock on, the password first; after some minutes
 // in the background the page locks again — by reloading, so nothing opened stays in memory.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import type { VaultTexts } from '../logic/texts.ts';
+import { mergeTexts, type VaultTexts } from '../logic/texts.ts';
 import { checkPassword, shouldRelock } from '../logic/vault.ts';
 import type { StartResult, Vault } from '../io/vault.ts';
 import { Card, ErrorLine, PasswordField, TextField, errorText, ui } from './parts.tsx';
 
 export interface VaultGateProps {
+  /**
+   * Create it once at module level (or keep it with `useMemo`/`useRef`), never in the render: a new
+   * instance on every render would start the vault again and again.
+   */
   readonly vault: Vault;
   /** Replaces texts of the vault's own (any language); the vault's texts are the default. */
   readonly texts?: Partial<VaultTexts>;
@@ -299,7 +303,7 @@ function UserLogin({
 }
 
 export function VaultGate({ vault, texts: override, children }: VaultGateProps) {
-  const texts = override ? { ...vault.texts, ...override } : vault.texts;
+  const texts = override ? mergeTexts(vault.texts, override) : vault.texts;
   const [start, setStart] = useState<StartResult | undefined>();
   const [errors, setErrors] = useState<readonly string[]>([]);
 
