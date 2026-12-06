@@ -127,7 +127,7 @@ unavailable) wrap `navigator.storage`.
 `createVault({ prefix, slots, mode: 'users' })` swaps the device lock for a **key ring**: the data key is
 stored only wrapped by a key from each user's passphrase (PBKDF2, 600 000 rounds by default; whole
 numbers from 100 000 to 3 000 000 are taken, written or read — `minRounds` in the configuration lowers
-the lower end, tests only), one entry per user. User names are stored NFC-normalised but are case-sensitive (`Bernd` and `bernd` are two users).
+the lower end, tests only), one entry per user. User names are stored NFC-normalised but are case-sensitive (`Bernd` and `bernd` are two users); a name is valid when its NFC form has 1 to 64 code points (check it beforehand with `isNewUserName`).
 Nothing opens without a login; the device key plays no part. The gate shows a set-up (first user) and a
 login (user + passphrase); `LockSettings` renders nothing in this mode.
 

@@ -121,7 +121,7 @@ The German strings of the original now belong to the app (its `VAULT_TEXTS`). Fi
   on `Vault` `setupFirstUser`, `loginUser`, `currentUser`, `users`, `addUser`, `removeUser`,
   `changeUserPassphrase`, `userEntry`, `joinWithEntry`; crypto pieces `createUserEntry`,
   `openUserEntry`, `parseUsersBundle`, `userEntryToText`/`userEntryFromText`, `isUserName` (type guard for a
-  valid user name), `usersBundle(prefix, entries)` (builds the stored key ring), and the types `UserEntry`
+  name as stored), `isNewUserName` (check a typed name beforehand: judged by its NFC form, at most 64 code points after it), `usersBundle(prefix, entries)` (builds the stored key ring), and the types `UserEntry`
   (one user's wrapped entry) and `UsersBundle` (the stored ring) (`logic/vault.ts`).
 - **Concurrency and rounds (review fixes):** a ring change is made on what is stored at that moment
   (`VaultEnvironment.updateBundle`, so a custom environment must provide it: compare and replace in one

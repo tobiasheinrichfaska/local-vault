@@ -58,6 +58,7 @@ export {
   createDataKey,
   createDeviceKey,
   createUserEntry,
+  isNewUserName,
   isSealed,
   isUserName,
   open,

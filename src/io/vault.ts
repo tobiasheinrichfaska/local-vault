@@ -196,8 +196,9 @@ export interface Vault {
    */
   getBytes(name: string): Promise<Uint8Array | undefined>;
   /**
-   * Throws at once, at the call, for an invalid name or a closed vault; after that errors (a bad or
-   * missing block, a vault closed meanwhile) come while iterating.
+   * Never throws at the call: an invalid name, a vault not open at the call, or one closed (or
+   * started anew) before the first step, and later errors (a bad or missing block), come while
+   * iterating. The open session is taken at the call.
    *
    * The same blob block by block (an old one-piece blob comes as one piece), for a large file that
    * should not be held whole in memory. Every block is checked before it is given, but whether the
@@ -1162,12 +1163,17 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       });
     },
 
-    // (an async generator: an invalid name or a closed vault shows at the first step, never as a
-    // synchronous throw)
-    async *getBytesChunks(name) {
-      blobName(name);
-      const o = requireOpen();
-      yield* readChunks(o, name);
+    // (never throws at the call: an invalid name or a closed vault shows at the first step. The open
+    // instance is taken at the call, so a close/start between the call and the first step does not
+    // hand the new session's data to this iteration)
+    getBytesChunks(name) {
+      const at = opened && !closing ? opened : undefined;
+      return (async function* () {
+        blobName(name);
+        if (!at) throw new Error(texts.notOpen);
+        stillOpen(at);
+        yield* readChunks(at, name);
+      })();
     },
 
     async removeBytes(name) {
