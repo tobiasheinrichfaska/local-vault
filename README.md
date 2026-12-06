@@ -79,7 +79,7 @@ Lock named `<prefix>-vault-blobs`, so other tabs are covered; in a browser witho
 instance's writes are, so sweep there while no other tab is open. An app that uses only blobs
 configures `slots: []`.
 
-Names: lower case, digits and `. _ : / -`, up to 200 characters (`isBlobName`). `saved()` waits for
+Names: lower case, digits and `. _ : / -`, up to 200 characters, and a name must start with a lower-case letter or digit (`isBlobName`). `saved()` waits for
 blobs on their way too; "start anew" removes them with the slots. An existing version 1 database is
 upgraded in place (the key bundle and the device key stay).
 

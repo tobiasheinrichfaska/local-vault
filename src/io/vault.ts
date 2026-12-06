@@ -146,8 +146,11 @@ export interface Vault {
   // content. Blobs of the earlier format (one piece) stay readable and are replaced on the next put.
   // Unlike slots they are not held in memory: every call goes to the storage. They stay apart from
   // the slots (a slot name has no `:`), and "start anew" removes them with the slots. All of them
-  // throw while the vault is closed. Calls on one name run one after another (per instance, and across
-  // tabs where Web Locks exist).
+  // throw while the vault is closed. `putBytes` and `removeBytes` of one name run
+  // one after another (per instance, and across tabs where Web Locks exist). `getBytes` is queued
+  // behind them in this instance only (no Web Lock; another tab's write can change the blob meanwhile:
+  // it then re-reads the head up to twice before it reports the blob unreadable). `getBytesChunks` is
+  // not serialised at all.
   /**
    * Stores the bytes encrypted; resolves when stored, rejects when the browser does not store them
    * (the old content is then still there). The browser's own error stays as `error.cause`
@@ -198,9 +201,10 @@ export interface Vault {
   /** Every storage error after the fact (writing is asynchronous); returns the unsubscribe function. */
   onError(listener: (error: string) => void): () => void;
   /**
-   * Locks without reloading the page. From the call on every read and write throws as for a closed vault;
-   * what is on its way (slot values waiting to be sealed, blobs being written, a sweep) is stored first —
-   * a write is never cut off or left half-way — then the data key, the logged-in user and the opened
+   * Locks without reloading the page. The vault counts as closed at once: from the call on every new read
+   * and write throws as for a closed vault. What is already on its way (slot values waiting to be sealed,
+   * blobs being written, a sweep) is still stored afterwards — a write is never cut off or left
+   * half-way — and only then the data key, the logged-in user and the opened
    * slots are dropped from this instance. Reads that already started (`getBytes`, `getBytesChunks`)
    * stop at their next step with the not-open error. The stored keys stay: afterwards `unlock` (app lock on) or `loginUser` (users
    * mode) opens again with this instance's view of the keys, and `startVault()` opens again
@@ -1024,6 +1028,9 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     },
 
     async startAnew() {
+      // an earlier start anew finishes first: two runs side by side could write their bundles in
+      // either order and leave one that does not match the key that was opened meanwhile
+      while (anew) await anew;
       const run = anewRun();
       const mark = run.then(
         () => undefined,

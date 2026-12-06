@@ -152,7 +152,8 @@ export const DEFAULT_TEXTS: VaultTexts = {
   notUsersMode: 'This vault has no users (it is not in users mode).',
   notDeviceMode: 'This vault is in users mode: there is no device lock to change.',
   alreadySetUp: 'The key ring is already set up.',
-  invalidUser: 'The user name is not valid (1 to 64 characters, no control characters).',
+  invalidUser:
+    'The user name is not valid (1 to 64 characters, no control characters, no leading or trailing spaces).',
   userExists: 'There is a user with this name already.',
   unknownUser: 'There is no such user.',
   cannotRemoveSelf: 'You cannot remove yourself.',

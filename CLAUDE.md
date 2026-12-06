@@ -13,7 +13,7 @@ that opens the vault before the app and locks again after 5 minutes in the backg
 card for the app lock. Extracted 2026-11-21 from the web app where it originated, so that several
 apps can share one implementation. **Status (2026-11-21): ported with an English API and an instance
 API (`createVault`), users mode (key ring) and blobs on `main`, review fixes 2026-11-22 (concurrent
-tabs, PBKDF2 round limits, quota errors), `close()`, `sweepBlobs()`, `onExternalChange`, empty `slots` (2026-11-22), 349 tests, blobs in blocks (W4), audit waves 2026-12-02; consumed by no app from a Git tag yet, not published to npm.** Old →
+tabs, PBKDF2 round limits, quota errors), `close()`, `sweepBlobs()`, `onExternalChange`, empty `slots` (2026-11-22), 350 tests, blobs in blocks (W4), audit waves 2026-12-02; consumed by no app from a Git tag yet, not published to npm.** Old →
 new names: [`docs/api-mapping.md`](docs/api-mapping.md).
 
 **Platform:** web (IndexedDB, localStorage, Web Crypto; not for React Native native builds)
@@ -36,7 +36,7 @@ data and no app words. Public entry: `src/index.ts`.
 - Every rule keeps its test: a plain value in a slot is not read; an unreadable slot is never
   overwritten; a closed vault throws on read/write; write errors reach `onError`; lock on/off/new
   password leave the data untouched; wrong password refused; the 5-minute re-lock rule; the device
-  key is non-extractable; "start anew" leaves empty data under a new key (blobs removed); a blob is bound to its name and to the data key; a failed blob write rejects, never silently. A blob is cut into blocks, each bound to name, write, index and block count; a failed or interrupted write leaves the old content (blocks first, then one head write, then the old blocks go); an old one-piece blob stays readable. `close()` stores pending writes first, then refuses all reads/writes until unlock/login; the sweep never removes the blocks of a valid head or of a write in progress and keeps those of a head it cannot judge; a change announced to other tabs is never delivered to its sender.
+  key is non-extractable; "start anew" leaves empty data under a new key (blobs removed); a blob is bound to its name and to the data key; a failed blob write rejects, never silently. A blob is cut into blocks, each bound to name, write, index and block count; a failed or interrupted write leaves the old content (blocks first, then one head write, then the old blocks go); an old one-piece blob stays readable. `close()` refuses new reads/writes from the call on, stores the writes still pending afterwards, and the vault opens again only through `startVault`/unlock/login; the sweep never removes the blocks of a valid head or of a write in progress and keeps those of a head it cannot judge; a change announced to other tabs is never delivered to its sender.
 
 ---
 
@@ -47,6 +47,7 @@ data and no app words. Public entry: `src/index.ts`.
 | `CLAUDE.md` | Project documentation and conventions |
 | `README.md` | Short description, install, usage, license section |
 | `FEATURES_REQUIRED.md` | Critical user paths |
+| `docs/AUFTRAG_2026-11-27.md` | The audit brief of 2026-11-27 (German, from Tobias) |
 | `docs/api-mapping.md` | Every exported name: old name → new name → file (for migrating apps) |
 | `manual_tests/` | Human-tester instructions (README only so far) |
 | `src/index.ts` | Public entry: `createVault`, environments, components, config, texts, crypto pieces |
@@ -56,7 +57,7 @@ data and no app words. Public entry: `src/index.ts`.
 | `src/logic/lock.ts` | `RwLock`: shared/exclusive lock for async work (blob writes shared, sweep exclusive) where the environment has no `blobLock` |
 | `src/logic/blobs.ts` | Blobs in blocks, pure: `DEFAULT_BLOB_CHUNK` (2 MiB), `MAX_BLOB_CHUNK`, `checkChunkSize`, block keys (`~<name>#<gen>#<i>`, `CHUNK_MARK`), the authenticated data (`chunkSlot`, `headSlot`, `legacySlot`), the head (`BlobHead`, `headToBytes`/`headFromBytes`) |
 | `src/io/storage.ts` | `storageEstimate`, `requestPersistence`, `isQuotaError` (+ types `StorageEstimate`, `StorageNavigator`); work without `navigator.storage` |
-| `src/io/environment.ts` | `VaultEnvironment` (slots in localStorage; keys and blobs in IndexedDB `<prefix>-vault`, version 2; blob records `readBlob`/`writeBlob`/`removeBlob(s)`/`listBlobKeys`/`listBlobHeads`/`clearBlobs`; optional `blobLock` = Web Lock `<prefix>-vault-blobs` / `RwLock`, optional `signal` = `BroadcastChannel` `<prefix>-vault` / in memory), `browserEnvironment(prefix)`, `memoryEnvironment()`, `guardEnvironment` |
+| `src/io/environment.ts` | `VaultEnvironment` (slots in localStorage; keys and blobs in IndexedDB `<prefix>-vault`, version 2; blob records `readBlob`/`writeBlob`/`removeBlob(s)`/`listBlobKeys`/`listBlobHeads`/`clearBlobs`; optional `blobLock` = Web Lock `<prefix>-vault-blobs` / `RwLock`, optional `nameLock` = Web Lock `<prefix>-vault-blob:<name>` (one blob name at a time, across tabs), optional `signal` = `BroadcastChannel` `<prefix>-vault` / in memory), `browserEnvironment(prefix)`, `memoryEnvironment()`, `guardEnvironment` |
 | `src/ui/VaultGate.tsx`, `LockSettings.tsx`, `parts.tsx` | The gate, the lock settings card, shared pieces |
 | `tests/logic/`, `tests/io/`, `tests/ui/` | Unit tests (crypto, vault rules, config/prefix, two instances), `renderToString` smoke tests, DOM behaviour tests (happy-dom), coupling guard (no app words, no foreign imports) |
 | `scripts/fix-declarations.mjs` | Rewrites `.ts`/`.tsx` imports in the emitted `.d.ts` files |
@@ -74,7 +75,7 @@ sealed text `{"m":"<prefix>-vault:1","iv":…,"ct":…}`, the key ring of users 
 `src/logic/vault.ts`, in IndexedDB store `vault`). Blobs (since W4, 2026-11-22): in the IndexedDB store `blobs`, records `{iv, ct}` (Uint8Array, structured
 clone). A blob is a **head** under its name — `{v: 2, iv, ct}`, sealed JSON `{gen, count, size, chunk}` with
 additional data `blobhead:<name>` — and `count` **blocks** under the keys `~<name>#<gen>#<index>` (`gen` = 16 hex
-digits, new per write; the key starts with `~`, which no blob name may, so a block key is never a name and
+digits, new per write; the key starts with `~`, which no blob name may (a name must start with a lower-case letter or digit; then lower case, digits and `. _ : / -`, up to 200 characters), so a block key is never a name and
 sorts after all names). Each block has its own IV and the additional data
 `blobchunk:<name>|<gen>|<index>|<count>`. Earlier one-piece blobs: `{iv, ct}` under the name, no `v`, additional
 data `blob:<name>` — still read, replaced by the new format on the next `putBytes`. (A slot name has no colon,
@@ -86,7 +87,7 @@ defaults.
 ```bash
 npm install
 npm run typecheck
-npm test            # 349 tests on 2026-12-02; io includes fake-indexeddb; UI behaviour tests (tests/ui/gate-dom.test.tsx) use happy-dom + @testing-library/react per file comment
+npm test            # 350 tests on 2026-12-02; io includes fake-indexeddb; UI behaviour tests (tests/ui/gate-dom.test.tsx) use happy-dom + @testing-library/react per file comment
 npm run format:check
 npm run build
 ```

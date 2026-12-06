@@ -2,7 +2,7 @@
 
 Source of the old names: the vault of the web app it was extracted from (`src/logic/vault.ts`,
 `src/logic/base64url.ts`, `src/io/vault.ts`, `src/ui/VaultGate.tsx`). New names: `local-vault`,
-public entry `src/index.ts`. Behaviour is identical; the structural changes are:
+public entry `src/index.ts`. Behaviour is the same except for the deliberate changes listed in `CLAUDE.md` under "Behaviour changes of the 2026-12-02 audit" (`setLock` refuses passwords under 6 characters, "start anew" asks on the page instead of `window.confirm`, `getBytes`/`getBytesChunks` fail once the vault is closed, a users ring with the same name twice (NFC/NFD) is refused as damaged, device-mode `rewrap` refuses if another tab changed the bundle); the structural changes are:
 
 - **Instance instead of module state.** `createVault(config, env?)` returns an object; two vaults
   (or two tests) share nothing.
