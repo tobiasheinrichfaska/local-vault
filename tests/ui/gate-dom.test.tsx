@@ -201,6 +201,32 @@ describe('gate: no encryption / no IndexedDB', () => {
     });
   }
 
+  it('wrong mode (reason configuration, real: users vault over device data): only the message, no hint, no "Start anew"', async () => {
+    const env = memoryEnvironment();
+    const device = createVault(CONFIG, env);
+    expect((await device.startVault()).kind).toBe('open');
+    const vault = createVault(USERS, env);
+    gate(vault);
+    await screen.findByText(vault.texts.modeMismatch);
+    expect(screen.queryByText('APP-CONTENT')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start anew' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.queryByText(vault.texts.errorHint)).toBeNull();
+  });
+
+  it('reason configuration (mocked): only the message, never the "Start anew" card', async () => {
+    const vault = createVault(CONFIG, memoryEnvironment());
+    vi.spyOn(vault, 'startVault').mockResolvedValue({
+      kind: 'error',
+      error: 'wrong mode here',
+      reason: 'configuration',
+    });
+    gate(vault);
+    await screen.findByText('wrong mode here');
+    expect(screen.queryByRole('button', { name: 'Start anew' })).toBeNull();
+    expect(screen.queryByText(vault.texts.errorHint)).toBeNull();
+  });
+
   it('a real start without IndexedDB (browser environment): no "Start anew" either', async () => {
     vi.stubGlobal('indexedDB', undefined);
     const vault = createVault(CONFIG, browserEnvironment('gate'));

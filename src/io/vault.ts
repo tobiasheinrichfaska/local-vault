@@ -35,6 +35,7 @@ import {
   isUserName,
   sameUser,
   storedMode,
+  storedNewer,
   type UserEntry,
   openUserEntry,
   parseUsersBundle,
@@ -178,10 +179,10 @@ export interface Vault {
   /**
    * Stores the bytes encrypted; resolves when stored, rejects when the browser does not store them
    * (the old content is then still there). The browser's own error stays as `error.cause`
-   * The array is not copied (that would double the memory): do not change it until the promise has
-   * resolved, or the changed bytes are stored.
    * (`isQuotaError(error)` tells a full storage). While writing, the storage holds old and new
-   * content; in memory, besides the given bytes, about three blocks.
+   * content; in memory, besides the given bytes, about three blocks. The array is not copied (that
+   * would double the memory): do not change it until the promise has resolved, or the changed bytes
+   * are stored.
    */
   putBytes(name: string, bytes: Uint8Array): Promise<void>;
   /**
@@ -556,11 +557,30 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     return refusal;
   }
 
+  /**
+   * Stored keys that this instance cannot read, named by their marker: the other mode or a newer
+   * version of the package (`configuration`: nothing is damaged, "start anew" would only lose data),
+   * otherwise plainly damaged (no `reason`).
+   */
+  const keyProblem = (
+    stored: unknown,
+  ): { kind: 'error'; error: string; reason?: 'configuration' } => {
+    const mode = storedMode(prefix, stored);
+    if (mode !== undefined && mode !== (usersMode ? 'users' : 'device'))
+      return { kind: 'error', error: texts.modeMismatch, reason: 'configuration' };
+    if (storedNewer(prefix, stored))
+      return { kind: 'error', error: texts.newerVersion, reason: 'configuration' };
+    return { kind: 'error', error: texts.keyDamaged };
+  };
+
   /** The very first ring: only where nothing is stored — a tab that was faster keeps its ring. */
-  async function createRing(entry: UserEntry, anewAt: number): Promise<string | undefined> {
+  async function createRing(
+    entry: UserEntry,
+    anewAt: number,
+  ): Promise<Extract<StartResult, { kind: 'error' }> | undefined> {
     // a start anew ran while the entry was derived: its key is dead, write nothing (checked again in
     // the storage step itself, which is the last moment this can still be stopped)
-    if (anewAt !== anews) return texts.notOpen;
+    if (anewAt !== anews) return { kind: 'error', error: texts.notOpen, reason: 'transient' };
     try {
       const result = await environment.updateBundle((stored) =>
         stored === undefined && anewAt === anews ? usersBundle(prefix, [entry]) : undefined,
@@ -569,7 +589,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       // the storage: a ring put into memory now would be a ghost (login with a dead key)
       if (anewAt !== anews) {
         if (result.written) announce('keys');
-        return texts.notOpen;
+        return { kind: 'error', error: texts.notOpen, reason: 'transient' };
       }
       if (result.written) {
         ring = parseUsersBundle(prefix, result.value, minRounds);
@@ -577,19 +597,17 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
         return undefined;
       }
       const other = parseUsersBundle(prefix, result.value, minRounds);
-      if (!other) damaged = true;
-      else ring = other;
-      return other ? texts.alreadySetUp : texts.keyDamaged;
+      if (other) {
+        ring = other;
+        return { kind: 'error', error: texts.alreadySetUp };
+      }
+      const problem = keyProblem(result.value);
+      if (!problem.reason) damaged = true;
+      return problem;
     } catch (error) {
-      return texts.notSaved(message(error));
+      return { kind: 'error', error: texts.notSaved(message(error)) };
     }
   }
-
-  /** A refused first ring: `notOpen` means a start anew ran meanwhile (nothing wrong, try again). */
-  const ringProblem = (problem: string): StartResult =>
-    problem === texts.notOpen
-      ? { kind: 'error', error: problem, reason: 'transient' }
-      : { kind: 'error', error: problem };
 
   function requireOpen(): Opened {
     if (!opened || closing) throw new Error(texts.notOpen);
@@ -944,10 +962,9 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
         }
         const read = parseUsersBundle(prefix, stored, minRounds);
         if (!read) {
-          if (storedMode(prefix, stored) === 'device')
-            return { kind: 'error', error: texts.modeMismatch, reason: 'configuration' };
-          damaged = true;
-          return { kind: 'error', error: texts.keyDamaged };
+          const problem = keyProblem(stored);
+          if (!problem.reason) damaged = true;
+          return problem;
         }
         ring = read;
         return { kind: 'locked' };
@@ -963,10 +980,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       if (staleOpening(since)) return { kind: 'error', error: texts.notOpen, reason: 'transient' };
       device = deviceKey;
       const read = parseBundle(prefix, storedBundle, minRounds);
-      if (storedBundle !== undefined && !read)
-        return storedMode(prefix, storedBundle) === 'users'
-          ? { kind: 'error', error: texts.modeMismatch, reason: 'configuration' }
-          : { kind: 'error', error: texts.keyDamaged };
+      if (storedBundle !== undefined && !read) return keyProblem(storedBundle);
       if (!read) {
         // first start: put-if-absent in one step, so a second tab starting at the same moment
         // takes this key instead of making another one (two keys = one tab's data unreadable)
@@ -1026,7 +1040,12 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
           if (!fresh)
             return stored === undefined
               ? { kind: 'error', error: texts.notStarted }
-              : { kind: 'error', error: texts.keyDamaged };
+              : keyProblem(stored);
+          // a key change ran while reading: this is an older state, never take it over as the view
+          if (!(await keysUnmoved()))
+            return { kind: 'error', error: texts.ringChanged, reason: 'transient' };
+          if (staleOpening(since))
+            return { kind: 'error', error: texts.notOpen, reason: 'transient' };
           bundle = fresh;
           const data = await openBundle(prefix, device, fresh, password);
           if (!data) return false;
@@ -1300,7 +1319,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
             minRounds,
           );
           const problem = await createRing(entry, anewAt);
-          if (problem) return ringProblem(problem);
+          if (problem) return problem;
           const data = await openUserEntry(prefix, entry, passphrase);
           return data ? openUsers(data, entry, since) : { kind: 'error', error: texts.keyMismatch };
         } catch (error) {
@@ -1323,7 +1342,12 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
           if (!fresh)
             return stored === undefined
               ? { kind: 'error', error: texts.notStarted }
-              : { kind: 'error', error: texts.keyDamaged };
+              : keyProblem(stored);
+          // a key change ran while reading: this is an older state, never take it over as the view
+          if (!(await keysUnmoved()))
+            return { kind: 'error', error: texts.ringChanged, reason: 'transient' };
+          if (staleOpening(since))
+            return { kind: 'error', error: texts.notOpen, reason: 'transient' };
           ring = fresh;
           const entry = ring.entries.find((e) => sameUser(e.user, user));
           if (!entry || typeof passphrase !== 'string') return false;
@@ -1450,7 +1474,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
           const data = await openUserEntry(prefix, entry, passphrase);
           if (!data) return false;
           const problem = await createRing(entry, anewAt);
-          return problem ? ringProblem(problem) : await openUsers(data, entry, since);
+          return problem ?? (await openUsers(data, entry, since));
         } catch (error) {
           return unreachable(error);
         }

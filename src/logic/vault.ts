@@ -426,6 +426,22 @@ export function storedMode(prefix: string, raw: unknown): 'device' | 'users' | u
   return raw.m === usersMarker(prefix) ? 'users' : undefined;
 }
 
+/**
+ * Whether this stored value carries one of this package's own markers (`<prefix>-vault-bundle:N`,
+ * `<prefix>-vault-users:N`) with another version number than this package writes: saved by a newer
+ * version, so "damaged" would be wrong (and "start anew" the wrong way out).
+ */
+export function storedNewer(prefix: string, raw: unknown): boolean {
+  if (!isObject(raw) || typeof raw.m !== 'string') return false;
+  for (const head of [`${prefix}-vault-bundle:`, `${prefix}-vault-users:`]) {
+    if (raw.m.startsWith(head)) {
+      const version = raw.m.slice(head.length);
+      return /^[1-9]\d{0,5}$/.test(version) && version !== '1';
+    }
+  }
+  return false;
+}
+
 export const usersBundle = (prefix: string, entries: readonly UserEntry[]): UsersBundle => ({
   m: usersMarker(prefix),
   kind: 'users',

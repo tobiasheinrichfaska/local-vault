@@ -67,8 +67,11 @@ Only the slots in `config.slots` are used: a stored slot that is not listed is n
   error of a slot write comes later through `onError`.)
 - The openings (`startVault`, `setupFirstUser`) return a `StartResult`; `unlock`, `loginUser` and
   `joinWithEntry` return `StartResult | false` (`false`: wrong password or unknown user, no text).
-- Programming errors throw: wrong `mode` for the call (a users call in device mode and vice versa), an
-  unknown slot, an invalid blob name, a read or write while the vault is closed.
+- Programming errors throw: an unknown slot, an invalid blob name, a read or write while the vault is
+  closed, and a users call in device mode (`setupFirstUser`, `loginUser`, `joinWithEntry`, `addUser` ...:
+  "This vault has no users"). The other way round nothing throws for the mode: in users mode `unlock`
+  answers `{ kind: 'error' }`, and `setLock` / `removeLock` return the text `notDeviceMode` (they throw
+  `notOpen` only when the vault is not open).
 - `unlock` and `loginUser` before `startVault()`, or in the state `setup` (no user yet), answer with the
   error text `notStarted` ("The vault was not started."): call `startVault()` first and, for `setup`,
   `setupFirstUser` (or `joinWithEntry`) before any login. Both read the stored keys anew, so a lock or a
@@ -119,7 +122,7 @@ the lower end, tests only), one entry per user. User names are stored NFC-normal
 Nothing opens without a login; the device key plays no part. The gate shows a set-up (first user) and a
 login (user + passphrase); `LockSettings` renders nothing in this mode.
 
-When the start fails, the gate looks at `StartResult.reason`: for a missing Web Crypto or IndexedDB (`cryptoUnavailable`, `storageUnavailable`) it shows only the message; for a transient failure (`transient`: a `close()`, a start anew or a key change got in the way) a "Try again" button (text `retry`); for a wrong `mode` (`configuration`, text `modeMismatch`: the data was saved in the other mode) only the message; otherwise the hint and "Start anew".
+When the start fails, the gate looks at `StartResult.reason`: for a missing Web Crypto or IndexedDB (`cryptoUnavailable`, `storageUnavailable`) it shows only the message; for a transient failure (`transient`: a `close()`, a start anew or a key change got in the way) a "Try again" button (text `retry`); for a wrong `mode` or data of a newer package version (`configuration`, texts `modeMismatch` / `newerVersion`) only the message; otherwise the hint and "Start anew".
 
 ```ts
 await vault.startVault(); // { kind: 'setup' } | { kind: 'locked' } | { kind: 'open' } | { kind: 'error', … }
@@ -141,7 +144,7 @@ extractable for a moment while a user is added or a passphrase changed; in devic
 again): `vault.userEntry('anna')` is the entry as text (the server cannot unwrap it without the
 passphrase) and a fresh device takes it back with `vault.joinWithEntry(text, passphrase)`. The login
 secret the server checks must be derived apart from this key (the app's part). A stored bundle that
-cannot be read is never replaced except by "start anew". Data saved in the other mode (device / users) is recognised by its stored marker: `startVault()` answers with the text `modeMismatch` and `reason: 'configuration'` and offers no "start anew" (fix the `mode` instead).
+cannot be read is never replaced except by "start anew". Data saved in the other mode (device / users) is recognised by its stored marker: `startVault()` answers with the text `modeMismatch` and `reason: 'configuration'` and offers no "start anew" (fix the `mode` instead); `unlock`, `loginUser`, `setupFirstUser` and `joinWithEntry` answer the same. A bundle or ring whose marker has another version number (`<prefix>-vault-bundle:2`, saved by a newer package) is named `newerVersion` with the same reason (a package downgrade must not lead to "start anew"); a slot of a newer version still reads as unreadable data.
 
 ### Locking without a reload, and other tabs
 
