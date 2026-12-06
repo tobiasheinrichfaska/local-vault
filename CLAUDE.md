@@ -9,11 +9,11 @@
 
 Shared encrypted local storage for Tobias' React web apps: AES-GCM under a random data key, the
 data key wrapped by a non-extractable device key and optionally by a password (PBKDF2), a React gate
-that opens the vault before the app and locks again after 5 minutes in the background, a settings
+that opens the vault before the app and locks again after 5 minutes in the background (only with the app lock on or in users mode with a ring: `vault.isLockOn()`), a settings
 card for the app lock. Extracted 2026-11-21 from the web app where it originated, so that several
 apps can share one implementation. **Status (2026-11-21): ported with an English API and an instance
 API (`createVault`), users mode (key ring) and blobs on `main`, review fixes 2026-11-22 (concurrent
-tabs, PBKDF2 round limits, quota errors), `close()`, `sweepBlobs()`, `onExternalChange`, empty `slots` (2026-11-22), 351 tests, blobs in blocks (W4), audit waves 2026-12-02; consumed by no app from a Git tag yet, not published to npm.** Old →
+tabs, PBKDF2 round limits, quota errors), `close()`, `sweepBlobs()`, `onExternalChange`, empty `slots` (2026-11-22), 359 tests, blobs in blocks (W4), audit waves 2026-12-02; consumed by no app from a Git tag yet, not published to npm.** Old →
 new names: [`docs/api-mapping.md`](docs/api-mapping.md).
 
 **Platform:** web (IndexedDB, localStorage, Web Crypto; not for React Native native builds)
@@ -35,7 +35,7 @@ data and no app words. Public entry: `src/index.ts`.
   prefix, so a changed prefix makes existing data unreadable: never change it in a released app.
 - Every rule keeps its test: a plain value in a slot is not read; an unreadable slot is never
   overwritten; a closed vault throws on read/write; write errors reach `onError`; lock on/off/new
-  password leave the data untouched; wrong password refused; the 5-minute re-lock rule; the device
+  password leave the data untouched; wrong password refused; the 5-minute re-lock rule (only where `isLockOn()`: app lock on, or users mode with a ring); the device
   key is non-extractable; "start anew" leaves empty data under a new key (blobs removed); a blob is bound to its name and to the data key; a failed blob write rejects, never silently. A blob is cut into blocks, each bound to name, write, index and block count; a failed or interrupted write leaves the old content (blocks first, then one head write, then the old blocks go); an old one-piece blob stays readable. `close()` refuses new reads/writes from the call on, stores the writes still pending afterwards, and the vault opens again only through `startVault`/unlock/login; the sweep never removes the blocks of a valid head or of a write in progress and keeps those of a head it cannot judge; a change announced to other tabs is never delivered to its sender.
 
 ---
@@ -87,7 +87,7 @@ defaults.
 ```bash
 npm install
 npm run typecheck
-npm test            # 351 tests on 2026-12-02; io includes fake-indexeddb; UI behaviour tests (tests/ui/gate-dom.test.tsx) use happy-dom + @testing-library/react per file comment
+npm test            # 359 tests on 2026-12-06; io includes fake-indexeddb; UI behaviour tests (tests/ui/gate-dom.test.tsx) use happy-dom + @testing-library/react per file comment
 npm run format:check
 npm run build
 ```

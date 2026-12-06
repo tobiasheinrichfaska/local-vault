@@ -3,7 +3,7 @@
 Encrypted local storage for web apps: everything the device stores is AES-GCM encrypted under a
 random data key; the data key is wrapped by a non-extractable device key (kept in IndexedDB) and,
 if the user turns the app lock on, also by a key from a password (PBKDF2). A React gate opens the
-vault before the app shows anything and locks again after a few minutes in the background. The
+vault before the app shows anything and, with the app lock on (or in users mode), locks again after 5 minutes in the background. The
 package holds no app data and no app texts: the app passes a name prefix, its slots and, if it
 wants another language, its texts.
 
@@ -121,7 +121,7 @@ cannot be read (or is of the other mode) is never replaced except by "start anew
 (slot values, blobs, a sweep) is stored first, then the data key, the user and the opened slots are dropped
 from the instance. The stored keys stay, so `unlock(password)` (app lock on) or `loginUser(user, passphrase)`
 (users mode) opens again without a reload; `startVault()` also opens again (device mode without a lock) or
-reads the stored ring anew (users mode). `lockNow()` closes and then reloads. JavaScript cannot wipe memory:
+reads the stored ring anew (users mode). Called on an open vault, `startVault()` closes it first: `readSlot`/`writeSlot` throw "not open" until its result is there, and with the app lock on (or users mode) the result is `locked`. `startAnew()` leaves the vault closed; only `startVault()` opens it again. `lockNow()` closes and then reloads. JavaScript cannot wipe memory:
 the references go, the garbage collector does the rest.
 
 `vault.onExternalChange((change) => …)` tells you when another tab of the same app (same prefix) started

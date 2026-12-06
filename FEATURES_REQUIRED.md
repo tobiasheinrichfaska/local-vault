@@ -13,7 +13,7 @@ Status 2026-12-02: the logic, the first render and the gate's behaviour in a DOM
   Test: `tests/io/vault.test.ts` (the app lock), `tests/logic/vault.test.ts` (lock on, new password, lock off); the settings card (field marking, ids): `tests/ui/gate-dom.test.tsx`
 - [ ] **A wrong password is refused, the right one opens**
   Test: `tests/io/vault.test.ts` (opens only with the right password), `tests/logic/vault.test.ts`; the gate's wrong-password display (error, marked field, emptied field, user mode login): `tests/ui/gate-dom.test.tsx`
-- [ ] **The app locks again after 5 minutes in the background** — by reloading
+- [ ] **The app locks again after 5 minutes in the background** — by reloading; only with the app lock on or in users mode (`isLockOn()`), an app without a lock stays open
   Test: `tests/logic/vault.test.ts` (`shouldRelock`), `tests/io/vault.test.ts` (`lockNow`); the `visibilitychange` wiring (not before 5 minutes, at 5; fake clock): `tests/ui/gate-dom.test.tsx`; device: `manual_tests/`
 - [ ] **An unreadable slot is never overwritten** — the gate shows the reason, "start anew" is the only way out
   Test: `tests/io/vault.test.ts` (when something is wrong); the gate's error screen and the two-step "Start anew": `tests/ui/gate-dom.test.tsx`

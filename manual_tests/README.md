@@ -87,11 +87,11 @@ Notizen: ______________________________
 
 **Schritte:**
 
-1. Auf dem Sperrbildschirm „Neu beginnen“ tippen.
+1. Auf dem Sperrbildschirm „Start anew“ tippen (Standardtext; hat die App eigene Texte, deren `startAnewButton`).
 2. Auf der Seite erscheint die Frage mit zwei Schaltflächen (Standardtexte „Yes, discard it“ und „No, keep it“); „No, keep it“ tippen.
 3. Erneut „Neu beginnen“ tippen und „Yes, discard it“ tippen.
 
-**Erwartung:** „No, keep it“ ändert nichts (Sperrbildschirm mit dem Button „Neu beginnen“ bleibt, Daten unberührt). „Yes, discard it“: Seite lädt neu, App ist leer und ohne Passwort offen, Testdaten und Blobs sind weg. Dasselbe vom Fehlerbildschirm aus prüfen, falls erreichbar.
+**Erwartung:** „No, keep it“ ändert nichts (Sperrbildschirm mit dem Button „Start anew“ bleibt, Daten unberührt). „Yes, discard it“: Seite lädt neu, App ist leer und ohne Passwort offen, Testdaten und Blobs sind weg. Dasselbe vom Fehlerbildschirm aus prüfen, falls erreichbar.
 
 **Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
 Notizen: ______________________________
@@ -107,7 +107,7 @@ Notizen: ______________________________
 3. Falsche Passphrase eingeben, dann die richtige.
 4. Zweiten Benutzer anlegen (die App muss das anbieten), abmelden, mit ihm anmelden.
 
-**Erwartung:** Kurze/abweichende Passphrase wird mit Meldung abgelehnt (Feld wird als fehlerhaft angesagt). Falsche Passphrase: „falsche Anmeldung“, Feld leer; richtige öffnet die App. Beide Benutzer sehen dieselben Daten.
+**Erwartung:** Kurze/abweichende Passphrase wird mit Meldung abgelehnt (Feld wird als fehlerhaft angesagt). Falsche Passphrase: „Wrong user or passphrase.“ (Standardtext `wrongLogin`, bei eigenen Texten deren Wortlaut), Feld leer; richtige öffnet die App. Beide Benutzer sehen dieselben Daten.
 
 **Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
 Notizen: ______________________________

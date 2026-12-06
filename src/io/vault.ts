@@ -84,7 +84,10 @@ export interface Vault {
    * result is `setup` (no ring yet: `setupFirstUser` / `joinWithEntry`) or `locked` (`loginUser`).
    * Call it again after `close()` or `onExternalChange`. The `StartResult` is what counts: with an
    * error result such as `dataUnreadable`, `isVaultOpen()` is still true (for the readable slots), so
-   * never act on `isVaultOpen()` alone.
+   * never act on `isVaultOpen()` alone. On a vault that is open it closes it first: `readSlot` and
+   * `writeSlot` throw "not open" until the result is there (what waits is stored before), and with the
+   * app lock on (or users mode) the result is `locked`. Openings (`startVault`, `unlock`, `loginUser`,
+   * `setupFirstUser`, `joinWithEntry`) run one after the other.
    */
   startVault(): Promise<StartResult>;
   /** With the app lock on; `false` for a wrong password (no error text). (Device mode.) */
@@ -228,7 +231,8 @@ export interface Vault {
   /**
    * Gives up this device's data (unreadable, or the password forgotten): empty, under a new data key;
    * the blobs are removed too. In users mode it goes back to the setup (no ring, the first user is
-   * made anew). Other tabs hear it through `onExternalChange` (`startAnew`).
+   * made anew). Other tabs hear it through `onExternalChange` (`startAnew`). The vault is closed
+   * afterwards: only `startVault()` opens it again.
    */
   startAnew(): Promise<void>;
   /**
@@ -357,6 +361,40 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
   // A start anew that is under way: openings that begin meanwhile wait for it (they would read the
   // old bundle/slots and open with the old key), and take the epoch only afterwards.
   let anew: Promise<void> | undefined;
+
+  // Openings (startVault, unlock, loginUser, setupFirstUser, joinWithEntry) run one after the other:
+  // two side by side would let the later one replace `opened` under a slot value the app was already
+  // given as accepted, which would then be dropped.
+  let openingChain: Promise<unknown> = Promise.resolve();
+  const opening = <T>(task: () => Promise<T>): Promise<T> => {
+    const run = openingChain.then(task, task);
+    openingChain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
+
+  // Counts the closes: an opening that was called before one of them and runs after it (it waited in
+  // the queue) must not open the vault again.
+  let closes = 0;
+  const opens = <T>(task: () => Promise<T>) => {
+    const calledAt = closes;
+    return opening(async () =>
+      closes !== calledAt ? ({ kind: 'error', error: texts.notOpen } as const) : task(),
+    );
+  };
+
+  /**
+   * Stores what is waiting and then closes the open state: a slot value offered from here on is
+   * refused (throws) instead of being accepted and lost when the new content replaces the old.
+   */
+  async function settleAndClose(): Promise<void> {
+    // (again and again: a write made while waiting must be stored too)
+    while (opened && (running || waiting.size)) await saved();
+    opened = undefined;
+    loggedUser = undefined;
+  }
 
   async function openWith(data: CryptoKey, since: number): Promise<StartResult> {
     if (!device || !bundle) return { kind: 'error', error: texts.notStarted };
@@ -718,7 +756,10 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
   };
 
   function close(): Promise<void> {
-    if (!closing) epoch++;
+    if (!closing) {
+      epoch++;
+      closes++;
+    }
     closing ??= (async () => {
       try {
         await chain; // ring and lock changes on their way are finished, queued ones are refused
@@ -770,80 +811,81 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     texts,
     storageName: name,
 
-    async startVault() {
-      while (anew) await anew;
-      const since = epoch;
-      // what is waiting to be written belongs to the open state: store it, never drop it
-      if (closing) await closing;
-      // (again and again: a write made while waiting must be stored too, nothing may slip in before opened is cleared)
-      while (opened && (running || waiting.size)) await saved();
-      opened = undefined;
-      loggedUser = undefined;
-      if (usersMode) {
+    startVault: () =>
+      opens(async () => {
+        while (anew) await anew;
+        const since = epoch;
+        // what is waiting to be written belongs to the open state: store it, never drop it
+        if (closing) await closing;
+        await settleAndClose();
+        if (usersMode) {
+          try {
+            const stored = await environment.readBundle();
+            // a start anew (or close) ran while reading: this is the old state, never take it over
+            if (staleOpening(since)) return { kind: 'error', error: texts.notOpen };
+            damaged = false;
+            if (stored === undefined) {
+              ring = undefined;
+              return { kind: 'setup' };
+            }
+            const read = parseUsersBundle(prefix, stored, minRounds);
+            if (!read) {
+              damaged = true;
+              return { kind: 'error', error: texts.keyDamaged };
+            }
+            ring = read;
+            return { kind: 'locked' };
+          } catch (error) {
+            return { kind: 'error', error: texts.storageUnreachable(message(error)) };
+          }
+        }
         try {
-          const stored = await environment.readBundle();
-          // a start anew (or close) ran while reading: this is the old state, never take it over
+          const deviceKey = await environment.deviceKey();
+          const storedBundle = await environment.readBundle();
           if (staleOpening(since)) return { kind: 'error', error: texts.notOpen };
-          damaged = false;
-          if (stored === undefined) {
-            ring = undefined;
-            return { kind: 'setup' };
-          }
-          const read = parseUsersBundle(prefix, stored, minRounds);
-          if (!read) {
-            damaged = true;
+          device = deviceKey;
+          const read = parseBundle(prefix, storedBundle, minRounds);
+          if (storedBundle !== undefined && !read)
             return { kind: 'error', error: texts.keyDamaged };
-          }
-          ring = read;
-          return { kind: 'locked' };
+          if (!read) {
+            // first start: put-if-absent in one step, so a second tab starting at the same moment
+            // takes this key instead of making another one (two keys = one tab's data unreadable)
+            const fresh = await bundleWithoutLock(prefix, deviceKey, await createDataKey());
+            if (staleOpening(since)) return { kind: 'error', error: texts.notOpen };
+            const result = await environment.updateBundle((stored) =>
+              stored === undefined ? fresh : undefined,
+            );
+            if (staleOpening(since)) return { kind: 'error', error: texts.notOpen };
+            const now = parseBundle(prefix, result.value, minRounds);
+            if (!now) return { kind: 'error', error: texts.keyDamaged };
+            bundle = now;
+          } else bundle = read;
+          if (bundle.kind === 'password') return { kind: 'locked' };
+          const data = await openBundle(prefix, device, bundle);
+          if (!data) return { kind: 'error', error: texts.keyMismatch };
+          return await openWith(data, since);
         } catch (error) {
           return { kind: 'error', error: texts.storageUnreachable(message(error)) };
         }
-      }
-      try {
-        const deviceKey = await environment.deviceKey();
-        const storedBundle = await environment.readBundle();
-        if (staleOpening(since)) return { kind: 'error', error: texts.notOpen };
-        device = deviceKey;
-        const read = parseBundle(prefix, storedBundle, minRounds);
-        if (storedBundle !== undefined && !read) return { kind: 'error', error: texts.keyDamaged };
-        if (!read) {
-          // first start: put-if-absent in one step, so a second tab starting at the same moment
-          // takes this key instead of making another one (two keys = one tab's data unreadable)
-          const fresh = await bundleWithoutLock(prefix, deviceKey, await createDataKey());
-          if (staleOpening(since)) return { kind: 'error', error: texts.notOpen };
-          const result = await environment.updateBundle((stored) =>
-            stored === undefined ? fresh : undefined,
-          );
-          if (staleOpening(since)) return { kind: 'error', error: texts.notOpen };
-          const now = parseBundle(prefix, result.value, minRounds);
-          if (!now) return { kind: 'error', error: texts.keyDamaged };
-          bundle = now;
-        } else bundle = read;
-        if (bundle.kind === 'password') return { kind: 'locked' };
-        const data = await openBundle(prefix, device, bundle);
-        if (!data) return { kind: 'error', error: texts.keyMismatch };
-        return await openWith(data, since);
-      } catch (error) {
-        return { kind: 'error', error: texts.storageUnreachable(message(error)) };
-      }
-    },
+      }),
 
-    async unlock(password) {
-      while (anew) await anew;
-      if (usersMode) return { kind: 'error', error: texts.notDeviceMode };
-      if (!device || !bundle) return { kind: 'error', error: texts.notStarted };
-      const since = epoch;
-      try {
-        const data = await openBundle(prefix, device, bundle, password);
-        if (!data) return false;
-        // unsaved slot values must reach the storage before the content is read from it
-        if (opened) await saved();
-        return await openWith(data, since);
-      } catch (error) {
-        return { kind: 'error', error: texts.storageUnreachable(message(error)) };
-      }
-    },
+    unlock: (password) =>
+      opens(async () => {
+        while (anew) await anew;
+        if (usersMode) return { kind: 'error', error: texts.notDeviceMode };
+        if (!device || !bundle) return { kind: 'error', error: texts.notStarted };
+        const since = epoch;
+        try {
+          const data = await openBundle(prefix, device, bundle, password);
+          if (!data) return false;
+          // unsaved slot values must reach the storage before the content is read from it; from then
+          // on a write is refused until the content is read (never accepted and then lost)
+          await settleAndClose();
+          return await openWith(data, since);
+        } catch (error) {
+          return { kind: 'error', error: texts.storageUnreachable(message(error)) };
+        }
+      }),
 
     isVaultOpen: () => opened !== undefined && !closing,
     isLockOn: () => (usersMode ? ring !== undefined : bundle?.kind === 'password'),
@@ -873,6 +915,16 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
 
     async putBytes(name, bytes) {
       blobName(name);
+      // an ArrayBuffer, a string or a wider typed array would be cut or counted wrongly and replace
+      // the old blob by an unreadable one: refuse before anything is written
+      const given: unknown = bytes;
+      // (the tag check covers a Uint8Array made in another realm)
+      if (
+        !(given instanceof Uint8Array) &&
+        Object.prototype.toString.call(given) !== '[object Uint8Array]'
+      ) {
+        throw new Error(texts.notSaved('putBytes needs a Uint8Array.'));
+      }
       const o = requireOpen();
       await track(
         withBlobLock('shared', () =>
@@ -1073,53 +1125,55 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
 
     // ---- users mode
 
-    async setupFirstUser(user, passphrase, rounds) {
-      needUsers();
-      while (anew) await anew;
-      if (ring) return { kind: 'error', error: texts.alreadySetUp };
-      if (damaged) return { kind: 'error', error: texts.keyDamaged };
-      if (!isUserName(user)) return { kind: 'error', error: texts.invalidUser };
-      const weak = checkPassword(passphrase, passphrase, texts);
-      if (weak) return { kind: 'error', error: weak };
-      const bad = roundsProblem(rounds);
-      if (bad) return { kind: 'error', error: bad };
-      const since = epoch;
-      try {
-        const entry = await createUserEntry(
-          prefix,
-          user,
-          passphrase,
-          await createDataKey(),
-          roundsOf(rounds),
-          minRounds,
-        );
-        const problem = await createRing(entry);
-        if (problem) return { kind: 'error', error: problem };
-        const data = await openUserEntry(prefix, entry, passphrase);
-        return data
-          ? openUsers(data, entry.user, since)
-          : { kind: 'error', error: texts.keyMismatch };
-      } catch (error) {
-        return { kind: 'error', error: texts.storageUnreachable(message(error)) };
-      }
-    },
+    setupFirstUser: (user, passphrase, rounds) =>
+      opens(async () => {
+        needUsers();
+        while (anew) await anew;
+        if (ring) return { kind: 'error', error: texts.alreadySetUp };
+        if (damaged) return { kind: 'error', error: texts.keyDamaged };
+        if (!isUserName(user)) return { kind: 'error', error: texts.invalidUser };
+        const weak = checkPassword(passphrase, passphrase, texts);
+        if (weak) return { kind: 'error', error: weak };
+        const bad = roundsProblem(rounds);
+        if (bad) return { kind: 'error', error: bad };
+        const since = epoch;
+        try {
+          const entry = await createUserEntry(
+            prefix,
+            user,
+            passphrase,
+            await createDataKey(),
+            roundsOf(rounds),
+            minRounds,
+          );
+          const problem = await createRing(entry);
+          if (problem) return { kind: 'error', error: problem };
+          const data = await openUserEntry(prefix, entry, passphrase);
+          return data
+            ? openUsers(data, entry.user, since)
+            : { kind: 'error', error: texts.keyMismatch };
+        } catch (error) {
+          return { kind: 'error', error: texts.storageUnreachable(message(error)) };
+        }
+      }),
 
-    async loginUser(user, passphrase) {
-      needUsers();
-      while (anew) await anew;
-      if (!ring) return { kind: 'error', error: texts.notStarted };
-      const entry = ring.entries.find((e) => sameUser(e.user, user));
-      if (!entry) return false;
-      const since = epoch;
-      try {
-        const data = await openUserEntry(prefix, entry, passphrase);
-        if (!data) return false;
-        if (opened) await saved(); // unsaved slot values first, then the content is read
-        return await openUsers(data, entry.user, since);
-      } catch (error) {
-        return { kind: 'error', error: texts.storageUnreachable(message(error)) };
-      }
-    },
+    loginUser: (user, passphrase) =>
+      opens(async () => {
+        needUsers();
+        while (anew) await anew;
+        if (!ring) return { kind: 'error', error: texts.notStarted };
+        const entry = ring.entries.find((e) => sameUser(e.user, user));
+        if (!entry) return false;
+        const since = epoch;
+        try {
+          const data = await openUserEntry(prefix, entry, passphrase);
+          if (!data) return false;
+          await settleAndClose(); // unsaved slot values first, then the content is read
+          return await openUsers(data, entry.user, since);
+        } catch (error) {
+          return { kind: 'error', error: texts.storageUnreachable(message(error)) };
+        }
+      }),
 
     currentUser: () => (opened && !closing ? loggedUser : undefined),
     users: () => ring?.entries.map((e) => e.user) ?? [],
@@ -1150,7 +1204,11 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
         return changeRing((current) => {
           if (current.entries.some((e) => sameUser(e.user, user))) return texts.userExists;
           // the one who vouches must still be there (another tab may have removed him)
-          if (!current.entries.some((e) => e.user === own.user)) return texts.ringChanged;
+          const mine = current.entries.find((e) => e.user === own.user);
+          if (!mine) return texts.ringChanged;
+          // the ring was replaced meanwhile (start anew + new setup, or his passphrase changed): his
+          // entry then wraps another data key, never hand that on to the new user
+          if (mine.iv !== own.iv || mine.ct !== own.ct) return texts.ringChanged;
           return [...current.entries, entry];
         });
       });
@@ -1209,24 +1267,25 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       return entry ? userEntryToText(prefix, entry) : undefined;
     },
 
-    async joinWithEntry(text, passphrase) {
-      needUsers();
-      while (anew) await anew;
-      if (ring) return { kind: 'error', error: texts.alreadySetUp };
-      if (damaged) return { kind: 'error', error: texts.keyDamaged };
-      const entry = userEntryFromText(prefix, text, minRounds);
-      if (!entry) return { kind: 'error', error: texts.entryUnreadable };
-      const since = epoch;
-      try {
-        const data = await openUserEntry(prefix, entry, passphrase);
-        if (!data) return false;
-        const problem = await createRing(entry);
-        return problem
-          ? { kind: 'error', error: problem }
-          : await openUsers(data, entry.user, since);
-      } catch (error) {
-        return { kind: 'error', error: texts.storageUnreachable(message(error)) };
-      }
-    },
+    joinWithEntry: (text, passphrase) =>
+      opens(async () => {
+        needUsers();
+        while (anew) await anew;
+        if (ring) return { kind: 'error', error: texts.alreadySetUp };
+        if (damaged) return { kind: 'error', error: texts.keyDamaged };
+        const entry = userEntryFromText(prefix, text, minRounds);
+        if (!entry) return { kind: 'error', error: texts.entryUnreadable };
+        const since = epoch;
+        try {
+          const data = await openUserEntry(prefix, entry, passphrase);
+          if (!data) return false;
+          const problem = await createRing(entry);
+          return problem
+            ? { kind: 'error', error: problem }
+            : await openUsers(data, entry.user, since);
+        } catch (error) {
+          return { kind: 'error', error: texts.storageUnreachable(message(error)) };
+        }
+      }),
   };
 }

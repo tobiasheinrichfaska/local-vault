@@ -112,7 +112,7 @@ The German strings of the original now belong to the app (its `VAULT_TEXTS`). Fi
   `VaultEnvironment` (`io/environment.ts`; IndexedDB store `blobs`, database version 2; the first version's
   `listBlobs` is gone, see below).
 - **Blobs in blocks (W4):** `vault.getBytesChunks(name)` (block-wise read), `VaultConfig.blobChunkSize`,
-  `DEFAULT_BLOB_CHUNK`, `MAX_BLOB_CHUNK`, `checkChunkSize` (`logic/blobs.ts`); environment methods
+  `DEFAULT_BLOB_CHUNK`, `MAX_BLOB_CHUNK`, `checkChunkSize`, `CHUNK_MARK` (the block key marker, for an own `VaultEnvironment`; `logic/blobs.ts`), type `LockMode` (`'shared' | 'exclusive'`, argument of `VaultEnvironment.blobLock`; `logic/lock.ts`); environment methods
   `readBlob/writeBlob/removeBlob/removeBlobs/listBlobKeys/listBlobHeads/clearBlobs` replace `listBlobs` and
   `listBlobInfo`; `StoredBlob` = `{iv, ct, v?}`. Stored format: CLAUDE.md, section Data Model.
 - **Users mode:** `config.mode` (`'device'` default, `'users'`), `StartResult` kind `setup`, and
