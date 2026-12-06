@@ -62,6 +62,17 @@ describe('blob blocks (pure)', () => {
       'x',
     ])
       expect(headFromBytes(text(bad)), JSON.stringify(bad)).toBeUndefined();
+    // an absurd size is refused even when the block count fits
+    const huge = 2 ** 40 + 1;
+    const hugeHead = {
+      gen: head.gen,
+      size: huge,
+      chunk: 2 ** 20,
+      count: Math.ceil(huge / 2 ** 20),
+    };
+    expect(headFromBytes(text(hugeHead))).toBeUndefined();
+    const okHead = { ...hugeHead, size: 2 ** 40, count: 2 ** 20 };
+    expect(headFromBytes(text(okHead))).toEqual(okHead);
     expect(headFromBytes(new Uint8Array([0xff, 0xfe]))).toBeUndefined();
     expect(headFromBytes(new TextEncoder().encode('not json'))).toBeUndefined();
   });

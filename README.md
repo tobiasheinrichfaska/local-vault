@@ -17,6 +17,19 @@ npm test
 npm run typecheck
 ```
 
+## Use in an app
+
+The package is **not on npm** (`"private": true`) and has **no Git tag yet**; apps take it by Git URL and
+tag once one exists, and each app switches to a new tag on its own:
+
+```bash
+npm install git+https://github.com/tobiasheinrichfaska/local-vault.git#<tag>
+```
+
+The `prepare` script builds `dist/` when installing from Git, so no build step is needed in the app.
+React (`react`, `react-dom`) is a **peer dependency**: the app brings its own. The package is for web
+apps only (IndexedDB, localStorage, Web Crypto), not for React Native native builds.
+
 ## Usage
 
 ```tsx

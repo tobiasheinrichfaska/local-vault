@@ -1,6 +1,6 @@
 // Before the app: the vault opens. With the app lock on, the password first; after some minutes
 // in the background the page locks again — by reloading, so nothing opened stays in memory.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { VaultTexts } from '../logic/texts.ts';
 import { checkPassword, shouldRelock } from '../logic/vault.ts';
 import type { StartResult, Vault } from '../io/vault.ts';
@@ -13,7 +13,11 @@ export interface VaultGateProps {
   readonly children: ReactNode;
 }
 
-/** Drops the data of this device and starts empty — only after a confirmation. */
+/**
+ * Drops the data of this device and starts empty. The confirmation is a second step on the page
+ * itself (no `window.confirm`: it can be blocked, is not styled or translated by the app and cannot
+ * be tested): the button asks the question, "Yes" does it, "No" goes back.
+ */
 function StartAnew({
   vault,
   texts,
@@ -25,20 +29,65 @@ function StartAnew({
   question: string;
   onError: (e: string) => void;
 }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const questionId = useId();
+  const startRef = useRef<HTMLButtonElement>(null);
+  const noRef = useRef<HTMLButtonElement>(null);
+  const wasAsking = useRef(false);
+  // Focus follows the step: to the safe answer ("No") when the question appears, back to the start
+  // button when it is withdrawn (not on the first render).
+  useEffect(() => {
+    if (asking) noRef.current?.focus();
+    else if (wasAsking.current) startRef.current?.focus();
+    wasAsking.current = asking;
+  }, [asking]);
+  if (!asking)
+    return (
+      <button ref={startRef} type="button" style={ui.button} onClick={() => setAsking(true)}>
+        {texts.startAnewButton}
+      </button>
+    );
   return (
-    <button
-      type="button"
-      style={ui.button}
-      onClick={() => {
-        if (!confirm(question)) return;
-        vault
-          .startAnew()
-          .then(() => location.reload())
-          .catch((error: unknown) => onError(errorText(error)));
+    <div
+      role="alertdialog"
+      aria-label={texts.startAnewButton}
+      aria-describedby={questionId}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !busy) setAsking(false);
       }}
     >
-      {texts.startAnewButton}
-    </button>
+      <p id={questionId} style={ui.error}>
+        {question}
+      </p>
+      <button
+        type="button"
+        style={ui.button}
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          vault
+            .startAnew()
+            .then(() => location.reload())
+            .catch((error: unknown) => {
+              setBusy(false);
+              setAsking(false);
+              onError(errorText(error));
+            });
+        }}
+      >
+        {texts.startAnewYes}
+      </button>
+      <button
+        ref={noRef}
+        type="button"
+        style={ui.button}
+        disabled={busy}
+        onClick={() => setAsking(false)}
+      >
+        {texts.startAnewNo}
+      </button>
+    </div>
   );
 }
 
@@ -54,6 +103,7 @@ function Unlock({
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState(false);
+  const errorId = useId();
   return (
     <Card title={texts.lockedTitle}>
       <form
@@ -80,12 +130,14 @@ function Unlock({
           onChange={setPassword}
           autoComplete="current-password"
           autoFocus
+          invalid={wrong}
+          describedBy={errorId}
         />
         <button type="submit" style={ui.button} disabled={busy || password === ''}>
           {busy ? texts.unlocking : texts.unlockButton}
         </button>
       </form>
-      {wrong && <ErrorLine>{texts.wrongPassword}</ErrorLine>}
+      {wrong && <ErrorLine id={errorId}>{texts.wrongPassword}</ErrorLine>}
       <p style={ui.small}>{texts.forgottenHint}</p>
       <StartAnew
         vault={vault}
@@ -111,7 +163,12 @@ function UserSetup({
   const [password, setPassword] = useState('');
   const [repeated, setRepeated] = useState('');
   const [problem, setProblem] = useState<string | undefined>();
+  // which field the problem belongs to (only that one is marked invalid; none for storage errors etc.)
+  const [problemField, setProblemField] = useState<'user' | 'password' | 'repeat' | undefined>(
+    'password',
+  );
   const [busy, setBusy] = useState(false);
+  const errorId = useId();
   return (
     <Card title={texts.setupTitle}>
       <p style={ui.small}>{texts.setupInfo}</p>
@@ -119,13 +176,21 @@ function UserSetup({
         onSubmit={(e) => {
           e.preventDefault();
           const weak = checkPassword(password, repeated, texts);
-          if (weak) return setProblem(weak);
+          if (weak) {
+            setProblemField(checkPassword(password, password, texts) ? 'password' : 'repeat');
+            return setProblem(weak);
+          }
           setBusy(true);
           setProblem(undefined);
+          const fail = (text: string) => {
+            // only a refused user name belongs to the user field; other failures belong to no field
+            setProblemField(text === texts.invalidUser ? 'user' : undefined);
+            setProblem(text);
+          };
           vault
             .setupFirstUser(user, password)
-            .then((r) => (r.kind === 'error' ? setProblem(r.error) : onResult(r)))
-            .catch((error: unknown) => setProblem(errorText(error)))
+            .then((r) => (r.kind === 'error' ? fail(r.error) : onResult(r)))
+            .catch((error: unknown) => fail(errorText(error)))
             .finally(() => setBusy(false));
         }}
       >
@@ -135,24 +200,30 @@ function UserSetup({
           onChange={setUser}
           autoComplete="username"
           autoFocus
+          invalid={problem !== undefined && problemField === 'user'}
+          describedBy={errorId}
         />
         <PasswordField
           label={texts.passwordLabel}
           value={password}
           onChange={setPassword}
           autoComplete="new-password"
+          invalid={problem !== undefined && problemField === 'password'}
+          describedBy={errorId}
         />
         <PasswordField
           label={texts.repeatPassword}
           value={repeated}
           onChange={setRepeated}
           autoComplete="new-password"
+          invalid={problem !== undefined && problemField === 'repeat'}
+          describedBy={errorId}
         />
         <button type="submit" style={ui.button} disabled={busy || user === '' || password === ''}>
           {busy ? texts.busy : texts.setupButton}
         </button>
       </form>
-      {problem && <ErrorLine>{problem}</ErrorLine>}
+      {problem && <ErrorLine id={errorId}>{problem}</ErrorLine>}
     </Card>
   );
 }
@@ -172,6 +243,7 @@ function UserLogin({
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState(false);
+  const errorId = useId();
   return (
     <Card title={texts.lockedTitle}>
       <form
@@ -198,6 +270,8 @@ function UserLogin({
           onChange={setUser}
           autoComplete="username"
           autoFocus={user === ''}
+          invalid={wrong}
+          describedBy={errorId}
         />
         <PasswordField
           label={texts.passwordLabel}
@@ -205,12 +279,14 @@ function UserLogin({
           onChange={setPassword}
           autoComplete="current-password"
           autoFocus={user !== ''}
+          invalid={wrong}
+          describedBy={errorId}
         />
         <button type="submit" style={ui.button} disabled={busy || user === '' || password === ''}>
           {busy ? texts.unlocking : texts.loginButton}
         </button>
       </form>
-      {wrong && <ErrorLine>{texts.wrongLogin}</ErrorLine>}
+      {wrong && <ErrorLine id={errorId}>{texts.wrongLogin}</ErrorLine>}
       <p style={ui.small}>{texts.forgottenHint}</p>
       <StartAnew
         vault={vault}
@@ -259,7 +335,12 @@ export function VaultGate({ vault, texts: override, children }: VaultGateProps) 
     </main>
   );
 
-  if (!start) return frame(<p style={ui.small}>{texts.opening}</p>);
+  if (!start)
+    return frame(
+      <p role="status" style={ui.small}>
+        {texts.opening}
+      </p>,
+    );
   if (start.kind === 'setup') {
     return frame(<UserSetup vault={vault} texts={texts} onResult={setStart} />);
   }
@@ -289,7 +370,7 @@ export function VaultGate({ vault, texts: override, children }: VaultGateProps) 
   return (
     <>
       {errors.length > 0 && (
-        <div role="alert" style={{ ...ui.page, paddingBottom: 0 }}>
+        <div style={{ ...ui.page, paddingBottom: 0 }}>
           {errors.map((e, i) => (
             <ErrorLine key={i}>{e}</ErrorLine>
           ))}

@@ -194,7 +194,7 @@ export interface Vault {
    * what is on its way (slot values waiting to be sealed, blobs being written, a sweep) is stored first —
    * a write is never cut off or left half-way — then the data key, the logged-in user and the opened
    * slots are dropped from this instance. Reads that already started (`getBytes`, `getBytesChunks`)
-   * may still finish. The stored keys stay: afterwards `unlock` (app lock on) or `loginUser` (users
+   * stop at their next step with the not-open error. The stored keys stay: afterwards `unlock` (app lock on) or `loginUser` (users
    * mode) opens again with this instance's view of the keys, and `startVault()` opens again
    * without a lock (or, in users mode, reads the stored ring anew — use it after `onExternalChange`).
    * Device mode without the app lock has nothing to ask: only `startVault()` opens it again. Calling it
@@ -302,7 +302,13 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
   let damaged = false;
 
   const report = (error: string) => {
-    for (const l of [...listeners]) l(error);
+    for (const l of [...listeners]) {
+      try {
+        l(error);
+      } catch {
+        // one listener's bug neither stops the others nor makes a write or close fail
+      }
+    }
   };
 
   async function loadContent(data: CryptoKey) {
@@ -322,16 +328,23 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     return { content, unreadable };
   }
 
-  async function openWith(data: CryptoKey): Promise<StartResult> {
+  // Counts every close and start anew: an opening that began before one of them must not open the
+  // vault afterwards (it would undo the close).
+  let epoch = 0;
+  const staleOpening = (since: number) => since !== epoch || closing !== undefined;
+
+  async function openWith(data: CryptoKey, since: number): Promise<StartResult> {
     if (!device || !bundle) return { kind: 'error', error: texts.notStarted };
     const { content, unreadable } = await loadContent(data);
+    if (staleOpening(since)) return { kind: 'error', error: texts.notOpen };
     opened = { device, bundle, data, content, unreadable };
     if (unreadable.size > 0) return { kind: 'error', error: texts.dataUnreadable };
     return { kind: 'open' };
   }
 
-  async function openUsers(data: CryptoKey, user: string): Promise<StartResult> {
+  async function openUsers(data: CryptoKey, user: string, since: number): Promise<StartResult> {
     const { content, unreadable } = await loadContent(data);
+    if (staleOpening(since)) return { kind: 'error', error: texts.notOpen };
     opened = { data, content, unreadable };
     loggedUser = user;
     if (unreadable.size > 0) return { kind: 'error', error: texts.dataUnreadable };
@@ -436,21 +449,54 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     }
   }
 
-  async function rewrap(make: (data: CryptoKey) => Promise<Bundle>, password?: string) {
-    const o = requireOpen();
-    if (usersMode || !o.device || !o.bundle) return texts.notDeviceMode;
-    const extractable = await openBundle(prefix, o.device, o.bundle, password, true);
-    if (!extractable) return texts.wrongCurrentPassword;
-    const next = await make(extractable);
-    try {
-      await environment.writeBundle(next);
-    } catch (error) {
-      return texts.notSaved(message(error));
-    }
-    o.bundle = next;
-    bundle = next;
-    announce('keys');
-    return undefined;
+  const sameBundle = (x: Bundle, y: Bundle) =>
+    x.kind === y.kind &&
+    x.iv === y.iv &&
+    x.ct === y.ct &&
+    (x.kind !== 'password' ||
+      (y.kind === 'password' &&
+        x.salt === y.salt &&
+        x.ivPassword === y.ivPassword &&
+        x.rounds === y.rounds));
+
+  /**
+   * Runs after the earlier ring/lock changes of this instance, and writes only if the stored bundle is
+   * still the one this instance opened with (another tab may have changed the lock meanwhile).
+   */
+  function rewrap(
+    check: () => string | undefined,
+    make: (data: CryptoKey) => Promise<Bundle>,
+    password?: string,
+  ): Promise<string | undefined> {
+    return serial(async () => {
+      const o = requireOpen();
+      if (usersMode || !o.device || !o.bundle) return texts.notDeviceMode;
+      const refused = check();
+      if (refused) return refused;
+      const before = o.bundle;
+      const extractable = await openBundle(prefix, o.device, before, password, true);
+      if (!extractable) return texts.wrongCurrentPassword;
+      const next = await make(extractable);
+      let changed = false;
+      try {
+        const result = await environment.updateBundle((stored) => {
+          const current = parseBundle(prefix, stored, minRounds);
+          if (!current || !sameBundle(current, before)) {
+            changed = true;
+            return undefined;
+          }
+          return next;
+        });
+        if (!result.written)
+          return changed ? texts.lockChangedElsewhere : texts.notSaved(texts.notStarted);
+      } catch (error) {
+        return texts.notSaved(message(error));
+      }
+      o.bundle = next;
+      bundle = next;
+      announce('keys');
+      return undefined;
+    });
   }
 
   const blobName = (name: string) => {
@@ -481,6 +527,13 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     environment.blobLock ? environment.blobLock(mode, work) : ownLock.run(mode, work);
 
   const unreadable = () => new Error(texts.slotUnreadable);
+  /** A read that is on its way stops at its next step once the instance is closed (or opened anew). */
+  const stillOpen = (o: Opened) => {
+    if (opened !== o || closing) throw new Error(texts.notOpen);
+  };
+  // A write or remove of one name: alone among all instances on this storage (where the environment can).
+  const withNameLock = <T>(blob: string, work: () => Promise<T>): Promise<T> =>
+    environment.nameLock ? environment.nameLock(blob, work) : work();
   const BLOCK_KEY = /^~([^#]+)#([0-9a-f]{16})#\d+$/;
 
   /**
@@ -515,32 +568,35 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
   }
 
   /** The blocks of a blob in order, each checked (name, write, index, count, length) before it is given. */
-  async function* blocks(
-    data: CryptoKey,
-    name: string,
-    head: BlobHead,
-  ): AsyncGenerator<Uint8Array> {
+  async function* blocks(o: Opened, name: string, head: BlobHead): AsyncGenerator<Uint8Array> {
     for (let index = 0; index < head.count; index++) {
+      stillOpen(o);
       const record = await environment.readBlob(chunkKey(name, head.gen, index));
       const plain =
         record &&
-        (await openPiece(prefix, data, chunkSlot(name, head.gen, index, head.count), record));
+        (await openPiece(prefix, o.data, chunkSlot(name, head.gen, index, head.count), record));
+      stillOpen(o);
       if (!plain || plain.length !== chunkLength(head, index)) throw unreadable();
       yield plain;
     }
   }
 
-  async function* readChunks(data: CryptoKey, name: string): AsyncGenerator<Uint8Array> {
+  async function* readChunks(o: Opened, name: string): AsyncGenerator<Uint8Array> {
+    stillOpen(o);
     const record = await environment.readBlob(name);
+    stillOpen(o);
     if (!record) return;
     if (record.v === undefined) {
       // the earlier format: one piece bound to `blob:<name>`
-      const plain = await openPiece(prefix, data, legacySlot(name), record);
+      const plain = await openPiece(prefix, o.data, legacySlot(name), record);
+      stillOpen(o);
       if (!plain) throw unreadable();
       yield plain;
       return;
     }
-    yield* blocks(data, name, await openHead(data, name, record));
+    const head = await openHead(o.data, name, record);
+    stillOpen(o);
+    yield* blocks(o, name, head);
   }
 
   async function writeBlocks(data: CryptoKey, name: string, bytes: Uint8Array) {
@@ -599,8 +655,10 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
   };
 
   function close(): Promise<void> {
+    if (!closing) epoch++;
     closing ??= (async () => {
       try {
+        await chain; // ring and lock changes on their way are finished, queued ones are refused
         await saved(); // new writes are refused from now on, so this settles
         const o = opened;
         opened = undefined;
@@ -623,6 +681,10 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     storageName: name,
 
     async startVault() {
+      const since = epoch;
+      // what is waiting to be written belongs to the open state: store it, never drop it
+      if (closing) await closing;
+      if (opened) await saved();
       opened = undefined;
       loggedUser = undefined;
       if (usersMode) {
@@ -663,7 +725,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
         if (bundle.kind === 'password') return { kind: 'locked' };
         const data = await openBundle(prefix, device, bundle);
         if (!data) return { kind: 'error', error: texts.keyMismatch };
-        return await openWith(data);
+        return await openWith(data, since);
       } catch (error) {
         return { kind: 'error', error: texts.storageUnreachable(message(error)) };
       }
@@ -672,11 +734,12 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     async unlock(password) {
       if (usersMode) return { kind: 'error', error: texts.notDeviceMode };
       if (!device || !bundle) return { kind: 'error', error: texts.notStarted };
+      const since = epoch;
       const data = await openBundle(prefix, device, bundle, password);
-      return data ? openWith(data) : false;
+      return data ? openWith(data, since) : false;
     },
 
-    isVaultOpen: () => opened !== undefined,
+    isVaultOpen: () => opened !== undefined && !closing,
     isLockOn: () => (usersMode ? ring !== undefined : bundle?.kind === 'password'),
 
     readSlot(slot) {
@@ -707,13 +770,15 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       const o = requireOpen();
       await track(
         withBlobLock('shared', () =>
-          perName(name, async () => {
-            try {
-              await writeBlocks(o.data, name, bytes);
-            } catch (error) {
-              throw new Error(texts.notSaved(message(error)), { cause: error });
-            }
-          }),
+          perName(name, () =>
+            withNameLock(name, async () => {
+              try {
+                await writeBlocks(o.data, name, bytes);
+              } catch (error) {
+                throw new Error(texts.notSaved(message(error)), { cause: error });
+              }
+            }),
+          ),
         ),
       );
     },
@@ -722,17 +787,26 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       blobName(name);
       const o = requireOpen();
       return perName(name, async () => {
+        stillOpen(o);
         const record = await environment.readBlob(name);
+        stillOpen(o);
         if (!record) return undefined;
         if (record.v === undefined) {
           const plain = await openPiece(prefix, o.data, legacySlot(name), record);
+          stillOpen(o);
           if (!plain) throw unreadable();
           return plain;
         }
         const head = await openHead(o.data, name, record);
-        const out = new Uint8Array(head.size);
+        stillOpen(o);
+        let out: Uint8Array;
+        try {
+          out = new Uint8Array(head.size);
+        } catch {
+          throw unreadable(); // a head that announces more than memory can hold
+        }
         let at = 0;
-        for await (const part of blocks(o.data, name, head)) {
+        for await (const part of blocks(o, name, head)) {
           out.set(part, at);
           at += part.length;
         }
@@ -743,17 +817,21 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     getBytesChunks(name) {
       blobName(name);
       const o = requireOpen();
-      return readChunks(o.data, name);
+      return readChunks(o, name);
     },
 
     async removeBytes(name) {
       blobName(name);
       requireOpen();
       await track(
-        perName(name, async () => {
-          await environment.removeBlob(name); // the head first: no half blob stays readable
-          await environment.removeBlobs(await environment.listBlobKeys(chunkPrefix(name)));
-        }),
+        withBlobLock('shared', () =>
+          perName(name, () =>
+            withNameLock(name, async () => {
+              await environment.removeBlob(name); // the head first: no half blob stays readable
+              await environment.removeBlobs(await environment.listBlobKeys(chunkPrefix(name)));
+            }),
+          ),
+        ),
       );
     },
 
@@ -835,13 +913,15 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     async startAnew() {
       // First stop everything that could still write: the pending slot values go, the open state
       // goes (a write that is just being sealed sees it and drops its value), then wait for it.
+      epoch++;
       waiting.clear();
       opened = undefined;
       loggedUser = undefined;
       await (running ?? Promise.resolve());
       await Promise.all([...writing]);
       for (const slot of config.slots) environment.remove(name(slot));
-      await environment.clearBlobs();
+      // exclusive: no blob write of another tab is half-way while the records go
+      await withBlobLock('exclusive', () => environment.clearBlobs());
       if (usersMode) {
         await environment.clearBundle();
         ring = undefined;
@@ -863,7 +943,10 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       const dk = o.device;
       const bad = roundsProblem(rounds);
       if (bad) return bad;
+      const weak = checkPassword(password, password, texts);
+      if (weak) return weak;
       return rewrap(
+        () => undefined,
         (d) => bundleWithLock(prefix, dk, d, password, roundsOf(rounds), minRounds),
         current,
       );
@@ -873,7 +956,11 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       const o = requireOpen();
       if (usersMode || !o.device) return texts.notDeviceMode;
       const dk = o.device;
-      return rewrap((d) => bundleWithoutLock(prefix, dk, d), current);
+      return rewrap(
+        () => undefined,
+        (d) => bundleWithoutLock(prefix, dk, d),
+        current,
+      );
     },
 
     // ---- users mode
@@ -887,6 +974,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       if (weak) return { kind: 'error', error: weak };
       const bad = roundsProblem(rounds);
       if (bad) return { kind: 'error', error: bad };
+      const since = epoch;
       try {
         const entry = await createUserEntry(
           prefix,
@@ -899,7 +987,9 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
         const problem = await createRing(entry);
         if (problem) return { kind: 'error', error: problem };
         const data = await openUserEntry(prefix, entry, passphrase);
-        return data ? openUsers(data, entry.user) : { kind: 'error', error: texts.keyMismatch };
+        return data
+          ? openUsers(data, entry.user, since)
+          : { kind: 'error', error: texts.keyMismatch };
       } catch (error) {
         return { kind: 'error', error: texts.storageUnreachable(message(error)) };
       }
@@ -910,17 +1000,19 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       if (!ring) return { kind: 'error', error: texts.notStarted };
       const entry = ring.entries.find((e) => sameUser(e.user, user));
       if (!entry) return false;
+      const since = epoch;
       const data = await openUserEntry(prefix, entry, passphrase);
-      return data ? openUsers(data, entry.user) : false;
+      return data ? openUsers(data, entry.user, since) : false;
     },
 
-    currentUser: () => (opened ? loggedUser : undefined),
+    currentUser: () => (opened && !closing ? loggedUser : undefined),
     users: () => ring?.entries.map((e) => e.user) ?? [],
 
     addUser(user, passphrase, by, rounds) {
       needUsers();
       requireOpen();
       return serial(async () => {
+        requireOpen(); // closed while this change was queued
         if (!ring) return texts.notStarted;
         if (!isUserName(user)) return texts.invalidUser;
         if (ring.entries.some((e) => sameUser(e.user, user))) return texts.userExists;
@@ -952,6 +1044,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       needUsers();
       requireOpen();
       return serial(async () => {
+        requireOpen(); // closed while this change was queued
         if (!ring) return texts.notStarted;
         if (loggedUser !== undefined && sameUser(user, loggedUser)) return texts.cannotRemoveSelf;
         return changeRing((current) => {
@@ -966,6 +1059,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       needUsers();
       requireOpen();
       return serial(async () => {
+        requireOpen(); // closed while this change was queued
         if (!ring) return texts.notStarted;
         if (loggedUser === undefined || !sameUser(user, loggedUser)) return texts.unknownUser;
         const weak = checkPassword(next, next, texts);
@@ -1005,10 +1099,11 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       if (damaged) return { kind: 'error', error: texts.keyDamaged };
       const entry = userEntryFromText(prefix, text, minRounds);
       if (!entry) return { kind: 'error', error: texts.entryUnreadable };
+      const since = epoch;
       const data = await openUserEntry(prefix, entry, passphrase);
       if (!data) return false;
       const problem = await createRing(entry);
-      return problem ? { kind: 'error', error: problem } : openUsers(data, entry.user);
+      return problem ? { kind: 'error', error: problem } : openUsers(data, entry.user, since);
     },
   };
 }
