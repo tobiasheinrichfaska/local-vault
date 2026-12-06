@@ -12,7 +12,7 @@ auf einem Gerät prüfbar ist:
   ohne Nutzung löscht Safari den Speicher (Daten und Schlüssel gehen zusammen verloren).
 - Die Passwort-Ableitung dauert auf einem Handy etwa eine Sekunde.
 - Nach 5 Minuten im Hintergrund verlangt die App wieder das Passwort (Neuladen).
-- „Neu beginnen“: die zweistufige Rückfrage erscheint auf der Seite (Ja/Nein, kein Browser-Dialog), danach lädt die Seite neu und ist leer.
+- „Start anew“ (Standardtext; hat die App eigene Texte, deren `startAnewButton`): die zweistufige Rückfrage erscheint auf der Seite (Ja/Nein, kein Browser-Dialog), danach lädt die Seite neu und ist leer.
 
 Die Testfälle stehen unten. Sie laufen in einer Beispiel-App, die das Paket einbindet; jede App, die
 das Paket nutzt, wiederholt sie nach der Einbindung auf einem Gerät, nur mit erfundenen Daten.
@@ -47,7 +47,7 @@ Notizen: ______________________________
 3. App schließen (aus dem App-Wechsler wischen), neu öffnen.
 4. Hinweis: Home-Bildschirm-App und Safari-Tab haben getrennten Speicher; das ist erwartet, kein Fehler.
 
-**Erwartung:** In beiden Fällen bleibt der Wert erhalten und die App öffnet ohne Fehler. Nach 7 Tagen ohne Nutzung kann Safari alles löschen (Daten und Schlüssel zusammen): dann beginnt die App leer, ohne Fehlermeldung, oder zeigt „Neu beginnen“.
+**Erwartung:** In beiden Fällen bleibt der Wert erhalten und die App öffnet ohne Fehler. Nach 7 Tagen ohne Nutzung kann Safari alles löschen (Daten und Schlüssel zusammen): dann beginnt die App leer, ohne Fehlermeldung, oder zeigt „Start anew“.
 
 **Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
 Notizen: ______________________________
@@ -81,7 +81,7 @@ Notizen: ______________________________
 **Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
 Notizen: ______________________________
 
-### T5 „Neu beginnen“ mit Rückfrage (zweistufig auf der Seite)
+### T5 „Start anew“ mit Rückfrage (zweistufig auf der Seite)
 
 **Voraussetzung:** Gesperrte App (Passwort „vergessen“) mit Testdaten.
 
@@ -89,7 +89,7 @@ Notizen: ______________________________
 
 1. Auf dem Sperrbildschirm „Start anew“ tippen (Standardtext; hat die App eigene Texte, deren `startAnewButton`).
 2. Auf der Seite erscheint die Frage mit zwei Schaltflächen (Standardtexte „Yes, discard it“ und „No, keep it“); „No, keep it“ tippen.
-3. Erneut „Neu beginnen“ tippen und „Yes, discard it“ tippen.
+3. Erneut „Start anew“ tippen und „Yes, discard it“ tippen.
 
 **Erwartung:** „No, keep it“ ändert nichts (Sperrbildschirm mit dem Button „Start anew“ bleibt, Daten unberührt). „Yes, discard it“: Seite lädt neu, App ist leer und ohne Passwort offen, Testdaten und Blobs sind weg. Dasselbe vom Fehlerbildschirm eines unlesbaren Slots aus prüfen, falls erreichbar. Bei fehlendem `crypto.subtle`/IndexedDB und bei einem vorübergehenden Startfehler erscheint die Karte gerade nicht (siehe T13, T14).
 
@@ -152,7 +152,7 @@ Notizen: ______________________________
 
 1. Dieselbe App in Tab A und Tab B öffnen und entsperren.
 2. In Tab B ein Passwort ändern (oder Benutzer hinzufügen/entfernen); Tab A beobachten.
-3. In Tab B „Neu beginnen“ ausführen; Tab A beobachten.
+3. In Tab B „Start anew“ ausführen; Tab A beobachten.
 4. Tab A in den Hintergrund legen, in Tab B etwas ändern, Tab A öffnen.
 
 **Erwartung:** Tab A meldet die Änderung beziehungsweise das Neubeginnen (die Instanz schließt sich nicht von selbst; die App zeigt den Hinweis, schließt und lädt neu). Tab B (der Absender) bekommt keine eigene Meldung. Was passierte, während Tab A nicht zuhörte, sieht Tab A erst beim Neustart.
@@ -205,13 +205,9 @@ Notizen: ______________________________
 **Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
 Notizen: ______________________________
 
-## Umgebung
-
-Pro Durchlauf eintragen: Gerät, Betriebssystem, Browser und Version, Paketversion (Git-Tag), Beispiel-App.
-
 ### T13 Gate: „Try again“ bei vorübergehendem Startfehler
 
-**Voraussetzung:** App mit `VaultGate`; ein Startfehler mit `reason: 'transient'` ist nur schwer von Hand auszulösen (Schlüssel ändern sich während des Starts, etwa in einem zweiten Tab: dort Passwort ändern oder „Neu beginnen“, während der erste Tab startet). Gelingt das nicht, den Fall in der App mit einem Testaufbau prüfen.
+**Voraussetzung:** App mit `VaultGate`; ein Startfehler mit `reason: 'transient'` ist nur schwer von Hand auszulösen (Schlüssel ändern sich während des Starts, etwa in einem zweiten Tab: dort Passwort ändern oder „Start anew“, während der erste Tab startet). Gelingt das nicht, den Fall in der App mit einem Testaufbau prüfen.
 
 **Schritte:**
 
@@ -225,13 +221,13 @@ Notizen: ______________________________
 
 ### T14 Gate: keine „Start anew“-Karte ohne `crypto.subtle` oder IndexedDB
 
-**Voraussetzung:** App über eine unsichere Adresse (http, nicht localhost) geöffnet, sodass `crypto.subtle` fehlt; oder ein Browser/Modus ohne IndexedDB (zum Beispiel ein privates Fenster, das IndexedDB sperrt).
+**Voraussetzung:** App über eine unsichere Adresse (http, nicht localhost) geöffnet, sodass `crypto.subtle` fehlt; oder eine Umgebung, in der das Objekt `indexedDB` ganz fehlt (selten; zum Beispiel per Entwicklerwerkzeug oder Testaufbau entfernt). Ein Browser, dessen IndexedDB nur einen Fehler meldet (zum Beispiel manche privaten Fenster), gehört nicht hierher: das Paket meldet `storageUnavailable` nur, wenn `indexedDB` fehlt oder die Anfrage ohne Fehlerobjekt scheitert.
 
 **Schritte:**
 
 1. Die App öffnen.
 
-**Erwartung:** Die Fehlerkarte nennt den Grund (Verschlüsselung beziehungsweise IndexedDB nicht verfügbar). Es gibt weder „Start anew“ noch „Try again“ noch den Hinweistext zu unlesbaren Daten: die Daten sind nicht betroffen, ein Verwerfen würde nichts beheben.
+**Erwartung:** Die Fehlerkarte nennt den Grund (Verschlüsselung beziehungsweise IndexedDB nicht verfügbar). Es gibt weder „Start anew“ noch „Try again“ noch den Hinweistext zu unlesbaren Daten: die Daten sind nicht betroffen, ein Verwerfen würde nichts beheben. Meldet IndexedDB dagegen einen echten Fehler (kein `reason`), zeigt die Fehlerkarte den Text `storageUnreachable` samt Hinweis und „Start anew“ wie bei einem Daten- oder Schlüsselproblem; das ist so gewollt und hier nicht der Prüfgegenstand.
 
 **Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
 Notizen: ______________________________
@@ -251,3 +247,7 @@ Notizen: ______________________________
 
 **Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
 Notizen: ______________________________
+
+## Umgebung
+
+Pro Durchlauf eintragen: Gerät, Betriebssystem, Browser und Version, Paketversion (Commit oder Tag), Beispiel-App.

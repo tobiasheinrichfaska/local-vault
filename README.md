@@ -22,10 +22,13 @@ npm run typecheck
 The package is **not on npm** (`"private": true`). The Git tag `v0.1.0` exists, but it points to the very first
 commit (`42066f7`, "Initial commit"), the state before all work since, and is **not** the current state: do not
 use it. A new tag or release (version number, what to do with the old tag) is Tobias' decision and has not
-been made. Until then apps take the package by Git URL at a commit; later by tag, and each app switches to a new
-tag on its own:
+been made. Until Tobias sets a new tag, install by commit hash; once a usable tag exists, by tag, and each app
+switches to a new tag on its own:
 
 ```bash
+# until a new tag exists: a commit
+npm install git+https://github.com/tobiasheinrichfaska/local-vault.git#<commit-hash>
+# later: a tag
 npm install git+https://github.com/tobiasheinrichfaska/local-vault.git#<tag>
 ```
 
@@ -77,7 +80,9 @@ Only the slots in `config.slots` are used: a stored slot that is not listed is n
   `string | undefined`: `undefined` is success, a text is a refusal. **Check the return value.** (A storage
   error of a slot write comes later through `onError`.)
 - The openings (`startVault`, `setupFirstUser`) return a `StartResult`; `unlock`, `loginUser` and
-  `joinWithEntry` return `StartResult | false` (`false`: wrong password or unknown user, no text).
+  `joinWithEntry` return `StartResult | false` (`false`: wrong password or unknown user, no text). A storage
+  error while they read the stored keys does not reject: it comes as `{ kind: 'error', error: <storageUnreachable text> }`
+  (with `reason: 'storageUnavailable'` when IndexedDB is missing).
 - Synchronous methods (`readSlot`, `writeSlot`, `isVaultOpen`, `userEntry` ...) throw for programming
   errors; every method that returns a Promise rejects instead and never throws synchronously (so
   `vault.addUser(...).catch(...)` always catches). A refusal that is not a programming error is a text
