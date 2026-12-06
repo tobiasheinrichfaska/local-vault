@@ -378,17 +378,25 @@ export function VaultGate({ vault, texts: override, children }: VaultGateProps) 
     );
   }
   if (start.kind === 'error') {
+    // Without encryption or IndexedDB nothing was read and nothing is wrong with the data: giving it
+    // up would not help, so neither the hint nor the "Start anew" card is offered.
+    const environmentProblem =
+      start.error === texts.cryptoUnavailable || start.error.includes(texts.indexedDbUnavailable);
     return frame(
       <ErrorView>
         <Card title={texts.errorTitle}>
           <ErrorLine>{start.error}</ErrorLine>
-          <p style={ui.small}>{texts.errorHint}</p>
-          <StartAnew
-            vault={vault}
-            texts={texts}
-            question={texts.startAnewConfirmError}
-            onError={(error) => setStart({ kind: 'error', error })}
-          />
+          {!environmentProblem && (
+            <>
+              <p style={ui.small}>{texts.errorHint}</p>
+              <StartAnew
+                vault={vault}
+                texts={texts}
+                question={texts.startAnewConfirmError}
+                onError={(error) => setStart({ kind: 'error', error })}
+              />
+            </>
+          )}
         </Card>
       </ErrorView>,
     );

@@ -160,7 +160,6 @@ export function browserEnvironment(
   function openDb(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
       if (typeof indexedDB === 'undefined') return reject(new Error(messages.indexedDbUnavailable));
-      if (typeof indexedDB === 'undefined') return reject(new Error(messages.indexedDbUnavailable));
       const request = indexedDB.open(dbName, DB_VERSION);
       let blocked = false;
       // another tab (or an older version of the app) still holds version 1 open: say so, don't wait for ever

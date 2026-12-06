@@ -179,6 +179,38 @@ describe('gate: unreadable data', () => {
   });
 });
 
+describe('gate: no encryption / no IndexedDB', () => {
+  for (const key of ['cryptoUnavailable', 'indexedDbUnavailable'] as const) {
+    it(`${key}: shows the text, no "Start anew" card and no hint`, async () => {
+      const vault = createVault(CONFIG, memoryEnvironment());
+      const text = vault.texts[key];
+      vi.spyOn(vault, 'startVault').mockResolvedValue({ kind: 'error', error: text });
+      gate(vault);
+      await screen.findByText(text);
+      expect(screen.queryByText('APP-CONTENT')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Start anew' })).toBeNull();
+      expect(screen.queryByText(vault.texts.errorHint)).toBeNull();
+    });
+  }
+
+  it('wrapped storage error with the IndexedDB text: no "Start anew" either', async () => {
+    const vault = createVault(CONFIG, memoryEnvironment());
+    const text = vault.texts.storageUnreachable(vault.texts.indexedDbUnavailable);
+    vi.spyOn(vault, 'startVault').mockResolvedValue({ kind: 'error', error: text });
+    gate(vault);
+    await screen.findByText(text);
+    expect(screen.queryByRole('button', { name: 'Start anew' })).toBeNull();
+  });
+
+  it('a real crypto-less start (no crypto.subtle) shows the text through the gate', async () => {
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    const vault = createVault(CONFIG, memoryEnvironment());
+    gate(vault);
+    await screen.findByText(vault.texts.cryptoUnavailable);
+    expect(screen.queryByRole('button', { name: 'Start anew' })).toBeNull();
+  });
+});
+
 describe('gate: errors of the open vault', () => {
   it('a write error reaches the banner, which can be dismissed', async () => {
     const env = memoryEnvironment();

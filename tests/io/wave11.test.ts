@@ -65,8 +65,12 @@ describe('login overlapping ring changes', () => {
     const w = await twoUsers();
     const ch = w.changeUserPassphrase('anna', ANNA, 'Neue Passphrase 1', R);
     const login = w.loginUser('bernd', BERND);
-    const [c] = await Promise.all([ch, login]);
-    if (w.currentUser() === 'bernd') expect(c).toBeDefined();
+    const [c, l] = await Promise.all([ch, login]);
+    // the login waits for the change (openings run after the ring changes before them): annas change
+    // is done with anna logged in, then bernd logs in with his own entry
+    expect(c).toBeUndefined();
+    expect(l).toEqual({ kind: 'open' });
+    expect(w.currentUser()).toBe('bernd');
   });
 });
 

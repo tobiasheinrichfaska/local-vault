@@ -13,7 +13,7 @@ that opens the vault before the app and locks again after 5 minutes in the backg
 card for the app lock. Extracted 2026-11-21 from the web app where it originated, so that several
 apps can share one implementation. **Status (2026-11-21): ported with an English API and an instance
 API (`createVault`), users mode (key ring) and blobs on `main`, review fixes 2026-11-22 (concurrent
-tabs, PBKDF2 round limits, quota errors), `close()`, `sweepBlobs()`, `onExternalChange`, empty `slots` (2026-11-22), 366 tests, blobs in blocks (W4), audit waves 2026-12-02; consumed by no app from a Git tag yet, not published to npm.** Old →
+tabs, PBKDF2 round limits, quota errors), `close()`, `sweepBlobs()`, `onExternalChange`, empty `slots` (2026-11-22), 377 tests, blobs in blocks (W4), audit waves 2026-12-02 … 12; consumed by no app from a Git tag yet, not published to npm.** Old →
 new names: [`docs/api-mapping.md`](docs/api-mapping.md).
 
 **Platform:** web (IndexedDB, localStorage, Web Crypto; not for React Native native builds)
@@ -87,7 +87,7 @@ defaults.
 ```bash
 npm install
 npm run typecheck
-npm test            # 366 tests on 2026-12-06; io includes fake-indexeddb; UI behaviour tests (tests/ui/gate-dom.test.tsx) use happy-dom + @testing-library/react per file comment
+npm test            # 377 tests on 2026-12-06; io includes fake-indexeddb; UI behaviour tests (tests/ui/gate-dom.test.tsx) use happy-dom + @testing-library/react per file comment
 npm run format:check
 npm run build
 ```
@@ -140,7 +140,7 @@ npm run build
 - **Cross-tab writes after another tab's "start anew" (2026-12-06):** a blob write already queued in a second tab can still write blocks under the dead key into the fresh storage (unreadable leftovers, swept later); the app should answer `onExternalChange` with `close()` and a reload. Reads of a blob that another tab rewrites meanwhile re-read the head up to twice before they report it unreadable.
 - **IndexedDB open while version 1 blocks (2026-12-06):** each operation opens the database anew; while an old version-1 tab blocks the upgrade, requests pile up and `vaultBlocked` can show although the upgrade would succeed a moment later. Roll all tabs forward together.
 - **`close()` waits (2026-12-02):** `close()` waits for a running key-ring/lock change and for pending writes; if IndexedDB hangs, `close()` hangs too (no timeout: abandoning it could let a late change land after closing).
-- **Behaviour changes of the 2026-12-02 audit (semver-relevant):** `setLock` now refuses passwords under 6 characters; a users ring that holds the same name twice (NFC/NFD) is refused as damaged; `getBytes`/`getBytesChunks` fail once the vault is closed; `rewrap` in device mode refuses (text `lockChangedElsewhere`) if another tab changed the bundle; "start anew" asks on the page (texts `startAnewYes`/`startAnewNo`) instead of `window.confirm`.
+- **Behaviour changes of the audit waves 2026-12-02 … 12 (semver-relevant):** `setLock` now refuses passwords under 6 characters; a users ring that holds the same name twice (NFC/NFD) is refused as damaged; `getBytes`/`getBytesChunks` fail once the vault is closed; `rewrap` in device mode refuses (text `lockChangedElsewhere`) if another tab changed the bundle; "start anew" asks on the page (texts `startAnewYes`/`startAnewNo`) instead of `window.confirm`. Openings (`startVault`/`unlock`/`loginUser`/`setupFirstUser`/`joinWithEntry`) run one after the other and after the ring/lock changes and a start anew under way (a change that began during an opening makes `startVault` read again, `loginUser` answer `ringChanged`); every `close()` call counts (also a second one while the first runs); a late result of a ring/lock change never puts a ring/bundle into memory after a start anew; `startVault` on an open vault closes it first (`readSlot`/`writeSlot` throw until the result is there); `putBytes` requires a `Uint8Array` (otherwise a `notSaved` text, the old blob stays); `MAX_BLOB_SIZE` is 2^40 (a larger head counts as damaged); `isB64` rejects a length mod 4 = 1; `loginUser` against a changed ring answers `ringChanged`; non-string input to the users API gives error texts; new text `cryptoUnavailable` (the gate offers no "Start anew" for it nor for the IndexedDB-unavailable error); the default text `invalidUser` changed.
 - **`createVault` not in a render (2026-12-06):** do not call `createVault` in the app's render; make the instance outside the component or in `useMemo`, otherwise every render gets a new instance and the gate restarts in a loop.
 - **Waiting without a time limit (2026-12-06):** `unlock`/`loginUser` wait for pending writes without a time limit; if the storage hangs, the login hangs too.
 - **Web Lock fallback (2026-12-06):** if `navigator.locks.request` rejects, the fallback lock holds only within this page and only for that call; other tabs are then not covered.
@@ -151,4 +151,4 @@ npm run build
 - Forgotten password: no recovery; "start anew" discards the device's data.
 - The coupling guard forbids app words in `src/`.
 
-*Last updated: 2026-12-06 — audit waves 1-5; before: `close()`, `sweepBlobs()`, `onExternalChange`, `slots: []`, review fixes (concurrent tabs, rounds limits, quota helpers), users mode (key ring)*
+*Last updated: 2026-12-06 — audit waves 1-12; before: `close()`, `sweepBlobs()`, `onExternalChange`, `slots: []`, review fixes (concurrent tabs, rounds limits, quota helpers), users mode (key ring)*
