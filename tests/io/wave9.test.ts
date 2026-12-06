@@ -42,3 +42,27 @@ describe('overlapping startAnew', () => {
     expect(again.readSlot('data')).toBe('after');
   });
 });
+
+describe('writeSlot while startVault() re-opens an open vault', () => {
+  // A write is either refused loudly or stored; it is never accepted and then dropped.
+  it('never accepts a value and then loses it', async () => {
+    const env = memoryEnvironment();
+    const v = createVault(cfg, env);
+    await v.startVault();
+    v.writeSlot('data', 'old');
+    await v.saved();
+    const s = v.startVault();
+    let accepted = true;
+    try {
+      v.writeSlot('data', 'new');
+    } catch {
+      accepted = false;
+    }
+    await s;
+    await v.saved();
+    const other = createVault(cfg, env);
+    await other.startVault();
+    expect(other.readSlot('data')).toBe(accepted ? 'new' : 'old');
+    expect(v.readSlot('data')).toBe(accepted ? 'new' : 'old');
+  });
+});

@@ -775,7 +775,8 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       const since = epoch;
       // what is waiting to be written belongs to the open state: store it, never drop it
       if (closing) await closing;
-      if (opened) await saved();
+      // (again and again: a write made while waiting must be stored too, nothing may slip in before opened is cleared)
+      while (opened && (running || waiting.size)) await saved();
       opened = undefined;
       loggedUser = undefined;
       if (usersMode) {
