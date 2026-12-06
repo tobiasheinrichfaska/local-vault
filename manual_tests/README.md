@@ -91,7 +91,7 @@ Notizen: ______________________________
 2. Auf der Seite erscheint die Frage mit zwei Schaltflächen (Standardtexte „Yes, discard it“ und „No, keep it“); „No, keep it“ tippen.
 3. Erneut „Neu beginnen“ tippen und „Yes, discard it“ tippen.
 
-**Erwartung:** „No, keep it“ ändert nichts (Sperrbildschirm mit dem Button „Start anew“ bleibt, Daten unberührt). „Yes, discard it“: Seite lädt neu, App ist leer und ohne Passwort offen, Testdaten und Blobs sind weg. Dasselbe vom Fehlerbildschirm aus prüfen, falls erreichbar.
+**Erwartung:** „No, keep it“ ändert nichts (Sperrbildschirm mit dem Button „Start anew“ bleibt, Daten unberührt). „Yes, discard it“: Seite lädt neu, App ist leer und ohne Passwort offen, Testdaten und Blobs sind weg. Dasselbe vom Fehlerbildschirm eines unlesbaren Slots aus prüfen, falls erreichbar. Bei fehlendem `crypto.subtle`/IndexedDB und bei einem vorübergehenden Startfehler erscheint die Karte gerade nicht (siehe T13, T14).
 
 **Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
 Notizen: ______________________________
@@ -208,3 +208,30 @@ Notizen: ______________________________
 ## Umgebung
 
 Pro Durchlauf eintragen: Gerät, Betriebssystem, Browser und Version, Paketversion (Git-Tag), Beispiel-App.
+
+### T13 Gate: „Try again“ bei vorübergehendem Startfehler
+
+**Voraussetzung:** App mit `VaultGate`; ein Startfehler mit `reason: 'transient'` ist nur schwer von Hand auszulösen (Schlüssel ändern sich während des Starts, etwa in einem zweiten Tab: dort Passwort ändern oder „Neu beginnen“, während der erste Tab startet). Gelingt das nicht, den Fall in der App mit einem Testaufbau prüfen.
+
+**Schritte:**
+
+1. Den vorübergehenden Startfehler auslösen; die Fehlerkarte erscheint.
+2. „Try again“ tippen (Standardtext; hat die App eigene Texte, deren `retry`).
+
+**Erwartung:** Die Fehlerkarte zeigt „Try again“, aber weder „Start anew“ noch den Hinweistext zu verlorenen Daten. „Try again“ startet den Tresor neu (Sperrbildschirm oder offene App); es gehen keine Daten verloren.
+
+**Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
+Notizen: ______________________________
+
+### T14 Gate: keine „Start anew“-Karte ohne `crypto.subtle` oder IndexedDB
+
+**Voraussetzung:** App über eine unsichere Adresse (http, nicht localhost) geöffnet, sodass `crypto.subtle` fehlt; oder ein Browser/Modus ohne IndexedDB (zum Beispiel ein privates Fenster, das IndexedDB sperrt).
+
+**Schritte:**
+
+1. Die App öffnen.
+
+**Erwartung:** Die Fehlerkarte nennt den Grund (Verschlüsselung beziehungsweise IndexedDB nicht verfügbar). Es gibt weder „Start anew“ noch „Try again“ noch den Hinweistext zu unlesbaren Daten: die Daten sind nicht betroffen, ein Verwerfen würde nichts beheben.
+
+**Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
+Notizen: ______________________________

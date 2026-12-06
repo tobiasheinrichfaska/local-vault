@@ -543,9 +543,12 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
 
   /** The very first ring: only where nothing is stored — a tab that was faster keeps its ring. */
   async function createRing(entry: UserEntry, anewAt: number): Promise<string | undefined> {
+    // a start anew ran while the entry was derived: its key is dead, write nothing (checked again in
+    // the storage step itself, which is the last moment this can still be stopped)
+    if (anewAt !== anews) return texts.notOpen;
     try {
       const result = await environment.updateBundle((stored) =>
-        stored === undefined ? usersBundle(prefix, [entry]) : undefined,
+        stored === undefined && anewAt === anews ? usersBundle(prefix, [entry]) : undefined,
       );
       // a start anew since the call began (`anewAt`, read before its first await) emptied or will empty
       // the storage: a ring put into memory now would be a ghost (login with a dead key)
@@ -566,6 +569,12 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       return texts.notSaved(message(error));
     }
   }
+
+  /** A refused first ring: `notOpen` means a start anew ran meanwhile (nothing wrong, try again). */
+  const ringProblem = (problem: string): StartResult =>
+    problem === texts.notOpen
+      ? { kind: 'error', error: problem, reason: 'transient' }
+      : { kind: 'error', error: problem };
 
   function requireOpen(): Opened {
     if (!opened || closing) throw new Error(texts.notOpen);
@@ -1260,7 +1269,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
             minRounds,
           );
           const problem = await createRing(entry, anewAt);
-          if (problem) return { kind: 'error', error: problem };
+          if (problem) return ringProblem(problem);
           const data = await openUserEntry(prefix, entry, passphrase);
           return data ? openUsers(data, entry, since) : { kind: 'error', error: texts.keyMismatch };
         } catch (error) {
@@ -1399,7 +1408,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
           const data = await openUserEntry(prefix, entry, passphrase);
           if (!data) return false;
           const problem = await createRing(entry, anewAt);
-          return problem ? { kind: 'error', error: problem } : await openUsers(data, entry, since);
+          return problem ? ringProblem(problem) : await openUsers(data, entry, since);
         } catch (error) {
           return unreachable(error);
         }

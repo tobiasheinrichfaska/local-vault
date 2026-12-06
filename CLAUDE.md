@@ -13,7 +13,7 @@ that opens the vault before the app and locks again after 5 minutes in the backg
 card for the app lock. Extracted 2026-11-21 from the web app where it originated, so that several
 apps can share one implementation. **Status (2026-11-21): ported with an English API and an instance
 API (`createVault`), users mode (key ring) and blobs on `main`, review fixes 2026-11-22 (concurrent
-tabs, PBKDF2 round limits, quota errors), `close()`, `sweepBlobs()`, `onExternalChange`, empty `slots` (2026-11-22), 391 tests, blobs in blocks (W4), audit waves 2026-12-02 … 14; consumed by no app from a Git tag yet, not published to npm.** Old →
+tabs, PBKDF2 round limits, quota errors), `close()`, `sweepBlobs()`, `onExternalChange`, empty `slots` (2026-11-22), 397 tests, blobs in blocks (W4), audit waves 2026-12-02 … 16; consumed by no app from a Git tag yet, not published to npm.** Old →
 new names: [`docs/api-mapping.md`](docs/api-mapping.md).
 
 **Platform:** web (IndexedDB, localStorage, Web Crypto; not for React Native native builds)
@@ -53,11 +53,11 @@ data and no app words. Public entry: `src/index.ts`.
 | `src/index.ts` | Public entry: `createVault`, environments, components, config, texts, crypto pieces |
 | `src/logic/vault.ts`, `base64url.ts` | Crypto pieces: keys, sealed text, bundles, password check, re-lock rule (prefix is the first argument); rounds limits `DEFAULT_MIN_ROUNDS` (100 000) / `MAX_ROUNDS` (3 000 000) / `checkRounds` (written and read alike); users mode: `createUserEntry`, `openUserEntry`, `parseUsersBundle`, `userEntryToText`/`FromText`, `sameUser` (NFC); types `UserEntry` (one user's wrapped entry), `UsersBundle` (the stored key ring) |
 | `src/logic/config.ts`, `texts.ts` | `VaultConfig` + validation + store names; `VaultTexts` + English `DEFAULT_TEXTS` |
-| `src/io/vault.ts` | `createVault(config, env?)`: the vault instance (`Vault`): slots (text, in memory) and blobs (`putBytes`/`getBytes`/`getBytesChunks`/`removeBytes`/`listBytes`/`listBytesInfo`, bytes in IndexedDB, in blocks of `config.blobChunkSize`); `mode: 'users'` = key ring per user (`setupFirstUser`, `loginUser`, `addUser`, `removeUser`, `changeUserPassphrase`, `userEntry`, `joinWithEntry`); `close()` (locks without a reload), `sweepBlobs()` (orphaned blocks), `onExternalChange(listener)` (another tab started anew / changed the keys) |
+| `src/io/vault.ts` | `createVault(config, env?)`: the vault instance (`Vault`): slots (text, in memory) and blobs (`putBytes`/`getBytes`/`getBytesChunks`/`removeBytes`/`listBytes`/`listBytesInfo`, bytes in IndexedDB, in blocks of `config.blobChunkSize`); `mode: 'users'` = key ring per user (`setupFirstUser`, `loginUser`, `addUser`, `removeUser`, `changeUserPassphrase`, `userEntry`, `joinWithEntry`); `close()` (locks without a reload), `sweepBlobs()` (orphaned blocks), `onExternalChange(listener)` (another tab started anew / changed the keys); types `StartResult`, `StartErrorReason` (`cryptoUnavailable`/`storageUnavailable`/`transient`, the gate decides by it) |
 | `src/logic/lock.ts` | `RwLock`: shared/exclusive lock for async work (blob writes shared, sweep exclusive) where the environment has no `blobLock` |
 | `src/logic/blobs.ts` | Blobs in blocks, pure: `DEFAULT_BLOB_CHUNK` (2 MiB), `MAX_BLOB_CHUNK`, `checkChunkSize`, block keys (`~<name>#<gen>#<i>`, `CHUNK_MARK`), the authenticated data (`chunkSlot`, `headSlot`, `legacySlot`), the head (`BlobHead`, `headToBytes`/`headFromBytes`) |
 | `src/io/storage.ts` | `storageEstimate`, `requestPersistence`, `isQuotaError` (+ types `StorageEstimate`, `StorageNavigator`); work without `navigator.storage` |
-| `src/io/environment.ts` | `VaultEnvironment` (slots in localStorage; keys and blobs in IndexedDB `<prefix>-vault`, version 2; blob records `readBlob`/`writeBlob`/`removeBlob(s)`/`listBlobKeys`/`listBlobHeads`/`clearBlobs`; optional `blobLock` = Web Lock `<prefix>-vault-blobs` / `RwLock`, optional `nameLock` = Web Lock `<prefix>-vault-blob:<name>` (one blob name at a time, across tabs), optional `signal` = `BroadcastChannel` `<prefix>-vault` / in memory), `browserEnvironment(prefix)`, `memoryEnvironment()`, `guardEnvironment` |
+| `src/io/environment.ts` | `VaultEnvironment` (slots in localStorage; keys and blobs in IndexedDB `<prefix>-vault`, version 2; blob records `readBlob`/`writeBlob`/`removeBlob(s)`/`listBlobKeys`/`listBlobHeads`/`clearBlobs`; optional `blobLock` = Web Lock `<prefix>-vault-blobs` / `RwLock`, optional `nameLock` = Web Lock `<prefix>-vault-blob:<name>` (one blob name at a time, across tabs), optional `signal` = `BroadcastChannel` `<prefix>-vault` / in memory), `browserEnvironment(prefix)`, `memoryEnvironment()`, `guardEnvironment`, `StorageUnavailableError` (IndexedDB missing → `reason: 'storageUnavailable'`) |
 | `src/ui/VaultGate.tsx`, `LockSettings.tsx`, `parts.tsx` | The gate, the lock settings card, shared pieces |
 | `tests/logic/`, `tests/io/`, `tests/ui/` | Unit tests (crypto, vault rules, config/prefix, two instances), `renderToString` smoke tests, DOM behaviour tests (happy-dom), coupling guard (no app words, no foreign imports) |
 | `scripts/fix-declarations.mjs` | Rewrites `.ts`/`.tsx` imports in the emitted `.d.ts` files |
@@ -87,7 +87,7 @@ defaults.
 ```bash
 npm install
 npm run typecheck
-npm test            # 391 tests on 2026-12-06; io includes fake-indexeddb; UI behaviour tests (tests/ui/gate-dom.test.tsx) use happy-dom + @testing-library/react per file comment
+npm test            # 397 tests on 2026-12-06; io includes fake-indexeddb; UI behaviour tests (tests/ui/gate-dom.test.tsx) use happy-dom + @testing-library/react per file comment
 npm run format:check
 npm run build
 ```

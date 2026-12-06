@@ -15,8 +15,10 @@ Status 2026-12-02: the logic, the first render and the gate's behaviour in a DOM
   Test: `tests/io/vault.test.ts` (opens only with the right password), `tests/logic/vault.test.ts`; the gate's wrong-password display (error, marked field, emptied field, user mode login): `tests/ui/gate-dom.test.tsx`
 - [ ] **The app locks again after 5 minutes in the background** — by reloading; only with the app lock on or in users mode (`isLockOn()`), an app without a lock stays open
   Test: `tests/logic/vault.test.ts` (`shouldRelock`), `tests/io/vault.test.ts` (`lockNow`); the `visibilitychange` wiring (not before 5 minutes, at 5; fake clock): `tests/ui/gate-dom.test.tsx`; device: `manual_tests/`
-- [ ] **An unreadable slot is never overwritten** — the gate shows the reason, "start anew" is the only way out
+- [ ] **An unreadable slot is never overwritten** — the gate shows the reason, "start anew" is the way out (exceptions: a `transient` start error offers "Try again" instead, a `cryptoUnavailable`/`storageUnavailable` error offers no way out in the gate: the data is not affected)
   Test: `tests/io/vault.test.ts` (when something is wrong); the gate's error screen and the two-step "Start anew": `tests/ui/gate-dom.test.tsx`
+- [ ] **A start error carries its `reason`** — `cryptoUnavailable`, `storageUnavailable`, `transient`; a first ring or key change that a start anew overtakes ends as `transient` and writes nothing; the gate decides by the reason ("Try again" / no "Start anew" card), never by text
+  Test: `tests/io/wave13.test.ts` (reason, retry), `tests/io/wave15.test.ts`, `tests/io/wave16.test.ts` (start anew during the first ring); the gate: `tests/ui/gate-dom.test.tsx`; device: `manual_tests/` (T13, T14)
 - [ ] **A storage error reaches the user** — through `onError`, never silent
   Test: `tests/io/vault.test.ts` (error after the fact, refused write); the banner in the gate: `tests/ui/gate-dom.test.tsx`
 - [ ] **No app words and no app data inside the package** — guard test
