@@ -19,8 +19,11 @@ npm run typecheck
 
 ## Use in an app
 
-The package is **not on npm** (`"private": true`) and has **no Git tag yet**; apps take it by Git URL and
-tag once one exists, and each app switches to a new tag on its own:
+The package is **not on npm** (`"private": true`). The Git tag `v0.1.0` exists, but it points to the very first
+commit (`42066f7`, "Initial commit"), the state before all work since, and is **not** the current state: do not
+use it. A new tag or release (version number, what to do with the old tag) is Tobias' decision and has not
+been made. Until then apps take the package by Git URL at a commit; later by tag, and each app switches to a new
+tag on its own:
 
 ```bash
 npm install git+https://github.com/tobiasheinrichfaska/local-vault.git#<tag>
@@ -29,6 +32,14 @@ npm install git+https://github.com/tobiasheinrichfaska/local-vault.git#<tag>
 The `prepare` script builds `dist/` when installing from Git, so no build step is needed in the app.
 React (`react`, `react-dom`) is a **peer dependency**: the app brings its own. The package is for web
 apps only (IndexedDB, localStorage, Web Crypto), not for React Native native builds.
+
+**Browsers:** the code is compiled to ES2022, but the syntax it uses is ES2021 at most (`??=`); the only
+ES2022 feature is the `cause` option of `Error`, which an older browser ignores. So any browser with ES2021
+syntax and the required APIs works: Web Crypto (`crypto.subtle`, AES-GCM, PBKDF2), IndexedDB (a `CryptoKey`
+must be storable in it) and `localStorage`. `BroadcastChannel` and Web Locks are optional (without them there
+is no cross-tab notice and no cross-tab serialisation, see Known Limitations in `CLAUDE.md`);
+`String.prototype.isWellFormed` is optional (a fallback checks lone surrogates). No minimum browser versions
+are promised; they are not tested here (the tests run on Node, see Known Limitations in `CLAUDE.md`).
 
 ## Usage
 
