@@ -350,6 +350,9 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
   // vault afterwards (it would undo the close).
   let epoch = 0;
   const staleOpening = (since: number) => since !== epoch || closing !== undefined;
+  // A start anew that is under way: openings that begin meanwhile wait for it (they would read the
+  // old bundle/slots and open with the old key), and take the epoch only afterwards.
+  let anew: Promise<void> | undefined;
 
   async function openWith(data: CryptoKey, since: number): Promise<StartResult> {
     if (!device || !bundle) return { kind: 'error', error: texts.notStarted };
@@ -731,12 +734,40 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     return closing;
   }
 
+  async function anewRun(): Promise<void> {
+    // First stop everything that could still write: the pending slot values go, the open state
+    // goes (a write that is just being sealed sees it and drops its value), then wait for it.
+    epoch++;
+    waiting.clear();
+    opened = undefined;
+    loggedUser = undefined;
+    await (running ?? Promise.resolve());
+    await Promise.all([...writing]);
+    for (const slot of slots) environment.remove(name(slot));
+    // exclusive: no blob write of another tab is half-way while the records go
+    await withBlobLock('exclusive', () => environment.clearBlobs());
+    if (usersMode) {
+      await environment.clearBundle();
+      ring = undefined;
+      damaged = false;
+      announce('startAnew');
+      return;
+    }
+    const d = device ?? (await environment.deviceKey());
+    const fresh = await bundleWithoutLock(prefix, d, await createDataKey());
+    await environment.writeBundle(fresh);
+    device = d;
+    bundle = fresh;
+    announce('startAnew');
+  }
+
   return {
     config,
     texts,
     storageName: name,
 
     async startVault() {
+      while (anew) await anew;
       const since = epoch;
       // what is waiting to be written belongs to the open state: store it, never drop it
       if (closing) await closing;
@@ -788,6 +819,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     },
 
     async unlock(password) {
+      while (anew) await anew;
       if (usersMode) return { kind: 'error', error: texts.notDeviceMode };
       if (!device || !bundle) return { kind: 'error', error: texts.notStarted };
       const since = epoch;
@@ -986,30 +1018,17 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     },
 
     async startAnew() {
-      // First stop everything that could still write: the pending slot values go, the open state
-      // goes (a write that is just being sealed sees it and drops its value), then wait for it.
-      epoch++;
-      waiting.clear();
-      opened = undefined;
-      loggedUser = undefined;
-      await (running ?? Promise.resolve());
-      await Promise.all([...writing]);
-      for (const slot of slots) environment.remove(name(slot));
-      // exclusive: no blob write of another tab is half-way while the records go
-      await withBlobLock('exclusive', () => environment.clearBlobs());
-      if (usersMode) {
-        await environment.clearBundle();
-        ring = undefined;
-        damaged = false;
-        announce('startAnew');
-        return;
+      const run = anewRun();
+      const mark = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      anew = mark;
+      try {
+        await run;
+      } finally {
+        if (anew === mark) anew = undefined;
       }
-      const d = device ?? (await environment.deviceKey());
-      const fresh = await bundleWithoutLock(prefix, d, await createDataKey());
-      await environment.writeBundle(fresh);
-      device = d;
-      bundle = fresh;
-      announce('startAnew');
     },
 
     async setLock(password, current, rounds) {
@@ -1042,6 +1061,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
 
     async setupFirstUser(user, passphrase, rounds) {
       needUsers();
+      while (anew) await anew;
       if (ring) return { kind: 'error', error: texts.alreadySetUp };
       if (damaged) return { kind: 'error', error: texts.keyDamaged };
       if (!isUserName(user)) return { kind: 'error', error: texts.invalidUser };
@@ -1072,6 +1092,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
 
     async loginUser(user, passphrase) {
       needUsers();
+      while (anew) await anew;
       if (!ring) return { kind: 'error', error: texts.notStarted };
       const entry = ring.entries.find((e) => sameUser(e.user, user));
       if (!entry) return false;
@@ -1176,15 +1197,22 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
 
     async joinWithEntry(text, passphrase) {
       needUsers();
+      while (anew) await anew;
       if (ring) return { kind: 'error', error: texts.alreadySetUp };
       if (damaged) return { kind: 'error', error: texts.keyDamaged };
       const entry = userEntryFromText(prefix, text, minRounds);
       if (!entry) return { kind: 'error', error: texts.entryUnreadable };
       const since = epoch;
-      const data = await openUserEntry(prefix, entry, passphrase);
-      if (!data) return false;
-      const problem = await createRing(entry);
-      return problem ? { kind: 'error', error: problem } : openUsers(data, entry.user, since);
+      try {
+        const data = await openUserEntry(prefix, entry, passphrase);
+        if (!data) return false;
+        const problem = await createRing(entry);
+        return problem
+          ? { kind: 'error', error: problem }
+          : await openUsers(data, entry.user, since);
+      } catch (error) {
+        return { kind: 'error', error: texts.storageUnreachable(message(error)) };
+      }
     },
   };
 }
