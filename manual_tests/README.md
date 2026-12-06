@@ -235,3 +235,19 @@ Notizen: ______________________________
 
 **Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
 Notizen: ______________________________
+
+### T15 Gate: Ausweg bei `configuration` (neuere Version, falscher Modus)
+
+**Voraussetzung:** Beispiel-App mit `VaultGate` und einigen gespeicherten Testwerten; Entwicklerwerkzeuge des Browsers verfügbar. Fehlerzustand herstellen: in IndexedDB `<prefix>-vault`, Speicher `vault`, den Eintrag so ändern, dass der Marker auf `…-vault-bundle:2` endet (oder die App im anderen `mode` starten).
+
+**Schritte:**
+
+1. Die App neu laden: die Fehlerkarte erscheint.
+2. Ausweg A: Die Paketversion der App aktualisieren (bzw. den `mode` richtigstellen) und neu laden.
+3. Ausweg B (Marker manipuliert oder hängengeblieben): in den Entwicklerwerkzeugen die IndexedDB `<prefix>-vault` und die localStorage-Einträge `<prefix>-…` löschen, neu laden.
+4. Ausweg C (nur wenn die App eine eigene Schaltfläche mit `vault.startAnew()` hat): Schaltfläche nach Rückfrage tippen, Seite neu laden.
+
+**Erwartung:** Die Fehlerkarte nennt die Meldung (neuere Version bzw. anderer Modus), ohne „Start anew“ und ohne „Try again“. Nach A öffnen die Daten wieder. Nach B oder C beginnt die App leer (Einrichtung bzw. offene App ohne Testwerte), ohne Fehlerkarte.
+
+**Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
+Notizen: ______________________________

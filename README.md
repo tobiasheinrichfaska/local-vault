@@ -122,7 +122,7 @@ the lower end, tests only), one entry per user. User names are stored NFC-normal
 Nothing opens without a login; the device key plays no part. The gate shows a set-up (first user) and a
 login (user + passphrase); `LockSettings` renders nothing in this mode.
 
-When the start fails, the gate looks at `StartResult.reason`: for a missing Web Crypto or IndexedDB (`cryptoUnavailable`, `storageUnavailable`) it shows only the message; for a transient failure (`transient`: a `close()`, a start anew or a key change got in the way) a "Try again" button (text `retry`); for a wrong `mode` or data of a newer package version (`configuration`, texts `modeMismatch` / `newerVersion`) only the message; otherwise the hint and "Start anew".
+When the start fails, the gate looks at `StartResult.reason`: for a missing Web Crypto or IndexedDB (`cryptoUnavailable`, `storageUnavailable`) it shows only the message; for a transient failure (`transient`: a `close()`, a start anew or a key change got in the way) a "Try again" button (text `retry`); for a wrong `mode` or data of a newer package version (`configuration`, texts `modeMismatch` / `newerVersion`) only the message; (no way out is offered there on purpose: update the package to the newer version or fix the `mode`; if the marker is manipulated or stuck, delete the site data by hand, IndexedDB `<prefix>-vault` and the localStorage entries `<prefix>-…`; an app may also offer its own button that calls `vault.startAnew()`, which works in this state and removes all data of the device, so ask first) otherwise the hint and "Start anew".
 
 ```ts
 await vault.startVault(); // { kind: 'setup' } | { kind: 'locked' } | { kind: 'open' } | { kind: 'error', … }
