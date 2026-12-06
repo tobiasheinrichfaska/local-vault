@@ -128,7 +128,7 @@ The German strings of the original now belong to the app (its `VAULT_TEXTS`). Fi
   step) and a first start puts its key only where none is stored. `config.minRounds` (default 100 000)
   is the lowest PBKDF2 round count written or read; `createUserEntry` and `bundleWithLock` take it as
   last argument (`minRounds`), `parseBundle`, `parseUsersBundle` and `userEntryFromText` too. User names
-  are stored NFC-normalised; `sameUser` compares two typed names. `vault.listBytesInfo(startsWith?)` gives
+  are stored NFC-normalised (a new name with a lone surrogate is refused by `isNewUserName`); `sameUser` compares two typed names. `vault.listBytesInfo(startsWith?)` gives
   `{ name, size }`, a failed `putBytes` keeps the browser's error as `error.cause`, `isQuotaError`,
   `storageEstimate` and `requestPersistence` live in `io/storage.ts`, with the types `StorageEstimate`
   (`{ usage?, quota? }`) and `StorageNavigator` (the part of `navigator` they use, replaceable in tests).

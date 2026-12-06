@@ -348,13 +348,18 @@ export const isUserName = (v: unknown): v is string =>
 /**
  * A name that may be newly stored; use it to check a name beforehand. Only the NFC form counts (that is
  * what `createUserEntry` stores): 1 to 64 code points after normalization, so a typed name that is
- * longer raw but fits under NFC is taken. The typed length is only capped generously (1024 code
- * points) before normalizing. Stored names are read with `isUserName` alone.
+ * longer raw but fits under NFC is taken. A name with a lone surrogate is refused (it would be encoded
+ * as U+FFFD in the authenticated data, so two different names would share it); stored names are not
+ * judged by that. The typed length is only capped generously (4096 UTF-16 units, 1024 code points)
+ * before normalizing; these raw caps are a pure runtime guard against walking and `normalize()`-ing huge
+ * input and change no result (the 64-code-point rule after NFC would refuse such a name anyway). Stored names
+ * are read with `isUserName` alone.
  */
 export const isNewUserName = (v: unknown): v is string =>
   typeof v === 'string' &&
   v.length <= 4096 &&
   [...v].length <= 1024 &&
+  isWellFormed(v) &&
   isUserName(v.normalize('NFC'));
 
 /** Whether two typed names are one user (NFC-normalized; entries stored before that keep their name as stored). */
