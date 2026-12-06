@@ -87,7 +87,7 @@ defaults.
 ```bash
 npm install
 npm run typecheck
-npm test            # 359 tests on 2026-12-06; io includes fake-indexeddb; UI behaviour tests (tests/ui/gate-dom.test.tsx) use happy-dom + @testing-library/react per file comment
+npm test            # 366 tests on 2026-12-06; io includes fake-indexeddb; UI behaviour tests (tests/ui/gate-dom.test.tsx) use happy-dom + @testing-library/react per file comment
 npm run format:check
 npm run build
 ```

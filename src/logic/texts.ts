@@ -60,6 +60,7 @@ export interface VaultTexts {
   passwordTooShort: (min: number) => string;
   passwordsDiffer: string;
   indexedDbUnavailable: string;
+  cryptoUnavailable: string;
   vaultUnreachable: string;
   vaultNotStored: string;
   vaultBlocked: string;
@@ -142,6 +143,7 @@ export const DEFAULT_TEXTS: VaultTexts = {
     `At least ${min} characters - a longer password protects better than a short PIN.`,
   passwordsDiffer: 'The two entries differ.',
   indexedDbUnavailable: 'IndexedDB is not available',
+  cryptoUnavailable: 'Encryption is not available (a secure https page is needed)',
   vaultUnreachable: 'Vault not reachable',
   vaultNotStored: 'Vault: not stored',
   vaultBlocked:

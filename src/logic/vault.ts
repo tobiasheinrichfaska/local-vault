@@ -288,7 +288,8 @@ export function checkPassword(
   repeated: string,
   texts: Pick<typeof DEFAULT_TEXTS, 'passwordTooShort' | 'passwordsDiffer'> = DEFAULT_TEXTS,
 ): string | undefined {
-  if ([...password].length < MIN_PASSWORD) return texts.passwordTooShort(MIN_PASSWORD);
+  if (typeof password !== 'string' || [...password].length < MIN_PASSWORD)
+    return texts.passwordTooShort(MIN_PASSWORD);
   if (password !== repeated) return texts.passwordsDiffer;
   return undefined;
 }
@@ -324,7 +325,7 @@ export const isUserName = (v: unknown): v is string =>
 
 /** Whether two typed names are one user (NFC-normalized; entries stored before that keep their name as stored). */
 export const sameUser = (a: string, b: string): boolean =>
-  a.normalize('NFC') === b.normalize('NFC');
+  typeof a === 'string' && typeof b === 'string' && a.normalize('NFC') === b.normalize('NFC');
 
 const gcmUser = (prefix: string, user: string, iv: Uint8Array) => ({
   name: 'AES-GCM',

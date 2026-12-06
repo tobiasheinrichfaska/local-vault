@@ -380,9 +380,11 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
   let closes = 0;
   const opens = <T>(task: () => Promise<T>) => {
     const calledAt = closes;
-    return opening(async () =>
-      closes !== calledAt ? ({ kind: 'error', error: texts.notOpen } as const) : task(),
-    );
+    return opening(async () => {
+      // a start anew under way finishes first; a close() during that wait still counts
+      while (anew) await anew;
+      return closes !== calledAt ? ({ kind: 'error', error: texts.notOpen } as const) : task();
+    });
   };
 
   /**
@@ -405,11 +407,15 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     return { kind: 'open' };
   }
 
-  async function openUsers(data: CryptoKey, user: string, since: number): Promise<StartResult> {
+  async function openUsers(data: CryptoKey, entry: UserEntry, since: number): Promise<StartResult> {
     const { content, unreadable } = await loadContent(data);
     if (staleOpening(since)) return { kind: 'error', error: texts.notOpen };
+    // the entry was removed or replaced (ring change of this instance) while logging in
+    const now = ring?.entries.find((e) => e.user === entry.user);
+    if (!now || now.iv !== entry.iv || now.ct !== entry.ct)
+      return { kind: 'error', error: texts.ringChanged };
     opened = { data, content, unreadable };
-    loggedUser = user;
+    loggedUser = entry.user;
     if (unreadable.size > 0) return { kind: 'error', error: texts.dataUnreadable };
     return { kind: 'open' };
   }
@@ -813,11 +819,13 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
 
     startVault: () =>
       opens(async () => {
-        while (anew) await anew;
         const since = epoch;
         // what is waiting to be written belongs to the open state: store it, never drop it
         if (closing) await closing;
         await settleAndClose();
+        // (an insecure page has no `crypto.subtle`: say so instead of a raw TypeError)
+        if (typeof globalThis.crypto?.subtle?.generateKey !== 'function')
+          return { kind: 'error', error: texts.cryptoUnavailable };
         if (usersMode) {
           try {
             const stored = await environment.readBundle();
@@ -871,7 +879,6 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
 
     unlock: (password) =>
       opens(async () => {
-        while (anew) await anew;
         if (usersMode) return { kind: 'error', error: texts.notDeviceMode };
         if (!device || !bundle) return { kind: 'error', error: texts.notStarted };
         const since = epoch;
@@ -1128,7 +1135,6 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     setupFirstUser: (user, passphrase, rounds) =>
       opens(async () => {
         needUsers();
-        while (anew) await anew;
         if (ring) return { kind: 'error', error: texts.alreadySetUp };
         if (damaged) return { kind: 'error', error: texts.keyDamaged };
         if (!isUserName(user)) return { kind: 'error', error: texts.invalidUser };
@@ -1149,9 +1155,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
           const problem = await createRing(entry);
           if (problem) return { kind: 'error', error: problem };
           const data = await openUserEntry(prefix, entry, passphrase);
-          return data
-            ? openUsers(data, entry.user, since)
-            : { kind: 'error', error: texts.keyMismatch };
+          return data ? openUsers(data, entry, since) : { kind: 'error', error: texts.keyMismatch };
         } catch (error) {
           return { kind: 'error', error: texts.storageUnreachable(message(error)) };
         }
@@ -1160,16 +1164,15 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     loginUser: (user, passphrase) =>
       opens(async () => {
         needUsers();
-        while (anew) await anew;
         if (!ring) return { kind: 'error', error: texts.notStarted };
         const entry = ring.entries.find((e) => sameUser(e.user, user));
-        if (!entry) return false;
+        if (!entry || typeof passphrase !== 'string') return false;
         const since = epoch;
         try {
           const data = await openUserEntry(prefix, entry, passphrase);
           if (!data) return false;
           await settleAndClose(); // unsaved slot values first, then the content is read
-          return await openUsers(data, entry.user, since);
+          return await openUsers(data, entry, since);
         } catch (error) {
           return { kind: 'error', error: texts.storageUnreachable(message(error)) };
         }
@@ -1190,6 +1193,8 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
         if (weak) return weak;
         const bad = roundsProblem(rounds);
         if (bad) return bad;
+        if (typeof by?.user !== 'string' || typeof by.passphrase !== 'string')
+          return texts.wrongCurrentPassword;
         const own = ring.entries.find((e) => sameUser(e.user, by.user));
         const data = own && (await openUserEntry(prefix, own, by.passphrase, true));
         if (!own || !data) return texts.wrongCurrentPassword;
@@ -1220,8 +1225,9 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       return serial(async () => {
         requireOpen(); // closed while this change was queued
         if (!ring) return texts.notStarted;
-        if (loggedUser !== undefined && sameUser(user, loggedUser)) return texts.cannotRemoveSelf;
         return changeRing((current) => {
+          // (read here, after the awaits: a login may have finished meanwhile)
+          if (loggedUser !== undefined && sameUser(user, loggedUser)) return texts.cannotRemoveSelf;
           if (!current.entries.some((e) => sameUser(e.user, user))) return texts.unknownUser;
           if (current.entries.length <= 1) return texts.lastUser;
           return current.entries.filter((e) => !sameUser(e.user, user));
@@ -1236,6 +1242,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
         requireOpen(); // closed while this change was queued
         if (!ring) return texts.notStarted;
         if (loggedUser === undefined || !sameUser(user, loggedUser)) return texts.unknownUser;
+        if (typeof current !== 'string') return texts.wrongCurrentPassword;
         const weak = checkPassword(next, next, texts);
         if (weak) return weak;
         const bad = roundsProblem(rounds);
@@ -1252,6 +1259,8 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
           minRounds,
         );
         return changeRing((stored) => {
+          // another user logged in meanwhile: his login, not this change, is what counts now
+          if (loggedUser === undefined || !sameUser(user, loggedUser)) return texts.unknownUser;
           const mine = stored.entries.find((e) => e.user === own.user);
           if (!mine) return texts.unknownUser;
           // changed elsewhere meanwhile (another tab set a passphrase): never overwrite it blindly
@@ -1270,7 +1279,6 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     joinWithEntry: (text, passphrase) =>
       opens(async () => {
         needUsers();
-        while (anew) await anew;
         if (ring) return { kind: 'error', error: texts.alreadySetUp };
         if (damaged) return { kind: 'error', error: texts.keyDamaged };
         const entry = userEntryFromText(prefix, text, minRounds);
@@ -1280,9 +1288,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
           const data = await openUserEntry(prefix, entry, passphrase);
           if (!data) return false;
           const problem = await createRing(entry);
-          return problem
-            ? { kind: 'error', error: problem }
-            : await openUsers(data, entry.user, since);
+          return problem ? { kind: 'error', error: problem } : await openUsers(data, entry, since);
         } catch (error) {
           return { kind: 'error', error: texts.storageUnreachable(message(error)) };
         }
