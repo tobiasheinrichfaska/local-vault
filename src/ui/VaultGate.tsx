@@ -387,7 +387,10 @@ export function VaultGate({ vault, texts: override, children }: VaultGateProps) 
     // up would not help, so neither the hint nor the "Start anew" card is offered. A transient failure
     // (closed, started anew or keys changed meanwhile) is answered by trying again, not by discarding data.
     const reason = start.reason;
-    const environmentProblem = reason === 'cryptoUnavailable' || reason === 'storageUnavailable';
+    const environmentProblem =
+      reason === 'cryptoUnavailable' ||
+      reason === 'storageUnavailable' ||
+      reason === 'configuration';
     return frame(
       <ErrorView>
         <Card title={texts.errorTitle}>

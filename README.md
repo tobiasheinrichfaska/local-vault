@@ -45,7 +45,8 @@ export const vault = createVault({ prefix: 'app', slots: ['data'] });
 </VaultGate>;
 
 // Inside the open vault:
-vault.writeSlot('data', JSON.stringify(state)); // in memory at once, encrypted write follows
+const refused = vault.writeSlot('data', JSON.stringify(state)); // in memory at once, encrypted write follows
+if (refused) showToast(refused); // string = refused (slot unreadable), undefined = taken
 const raw = vault.readSlot('data'); // string | null; throws while closed or unreadable
 vault.onError((message) => showToast(message)); // storage errors after the fact
 
@@ -53,11 +54,32 @@ vault.onError((message) => showToast(message)); // storage errors after the fact
 <LockSettings vault={vault} />;
 ```
 
+The gate calls `startVault()` itself; the app does not need to. Make the instance once, outside the
+render (module level or `useMemo`): `createVault` in a render makes a new instance, never closed, per render,
+and the gate restarts in a loop. `LockSettings` renders a `<section>` with an `<h2>`: do not put it inside a `<p>`.
+Only the slots in `config.slots` are used: a stored slot that is not listed is never loaded, and `readSlot` /
+`writeSlot` with an unlisted name throw.
+
+### Return conventions
+
+- `writeSlot`, `setLock`, `removeLock`, `addUser`, `removeUser`, `changeUserPassphrase` return
+  `string | undefined`: `undefined` is success, a text is a refusal. **Check the return value.** (A storage
+  error of a slot write comes later through `onError`.)
+- The openings (`startVault`, `setupFirstUser`) return a `StartResult`; `unlock`, `loginUser` and
+  `joinWithEntry` return `StartResult | false` (`false`: wrong password or unknown user, no text).
+- Programming errors throw: wrong `mode` for the call (a users call in device mode and vice versa), an
+  unknown slot, an invalid blob name, a read or write while the vault is closed.
+- `unlock` and `loginUser` before `startVault()`, or in the state `setup` (no user yet), answer with the
+  error text `notStarted` ("The vault was not started."): call `startVault()` first and, for `setup`,
+  `setupFirstUser` (or `joinWithEntry`) before any login. Both read the stored keys anew, so a lock or a
+  passphrase changed in another tab counts at once.
+
 Big or many pieces (documents, the blocks of a large state) do not belong in slots: a slot is one
 text in localStorage, held in memory. **Blobs** are encrypted bytes under free names in IndexedDB, bound
 to their name, each call going to the storage:
 
 ```ts
+// do not change `bytes` until this resolves: the array is not copied (a copy would double the memory)
 await vault.putBytes('file:ab12', bytes); // resolves when stored, rejects with the reason
 const back = await vault.getBytes('file:ab12'); // Uint8Array | undefined; throws if it cannot be opened
 await vault.listBytes('file:'); // sorted names, optionally those starting so
@@ -93,19 +115,23 @@ unavailable) wrap `navigator.storage`.
 `createVault({ prefix, slots, mode: 'users' })` swaps the device lock for a **key ring**: the data key is
 stored only wrapped by a key from each user's passphrase (PBKDF2, 600 000 rounds by default; whole
 numbers from 100 000 to 3 000 000 are taken, written or read — `minRounds` in the configuration lowers
-the lower end, tests only), one entry per user. User names are stored NFC-normalised.
+the lower end, tests only), one entry per user. User names are stored NFC-normalised but are case-sensitive (`Bernd` and `bernd` are two users).
 Nothing opens without a login; the device key plays no part. The gate shows a set-up (first user) and a
 login (user + passphrase); `LockSettings` renders nothing in this mode.
 
-When the start fails, the gate looks at `StartResult.reason`: for a missing Web Crypto or IndexedDB (`cryptoUnavailable`, `storageUnavailable`) it shows only the message; for a transient failure (`transient`: a `close()`, a start anew or a key change got in the way) a "Try again" button (text `retry`); otherwise the hint and "Start anew".
+When the start fails, the gate looks at `StartResult.reason`: for a missing Web Crypto or IndexedDB (`cryptoUnavailable`, `storageUnavailable`) it shows only the message; for a transient failure (`transient`: a `close()`, a start anew or a key change got in the way) a "Try again" button (text `retry`); for a wrong `mode` (`configuration`, text `modeMismatch`: the data was saved in the other mode) only the message; otherwise the hint and "Start anew".
 
 ```ts
-await vault.startVault(); // { kind: 'setup' } | { kind: 'locked' } | { kind: 'error', … }
-await vault.setupFirstUser('anna', 'a long passphrase');
+await vault.startVault(); // { kind: 'setup' } | { kind: 'locked' } | { kind: 'open' } | { kind: 'error', … }
+await vault.setupFirstUser('anna', 'a long passphrase'); // StartResult: open | error
 await vault.loginUser('anna', 'a long passphrase'); // StartResult | false
-await vault.addUser('bernd', 'his passphrase', { user: 'anna', passphrase: 'a long passphrase' });
-await vault.removeUser('bernd'); // never yourself
-await vault.changeUserPassphrase('anna', 'old', 'new');
+// these three return string | undefined: a text means refused
+const added = await vault.addUser('bernd', 'his passphrase', {
+  user: 'anna',
+  passphrase: 'a long passphrase',
+});
+const removed = await vault.removeUser('bernd'); // never yourself
+const changed = await vault.changeUserPassphrase('anna', 'old', 'new');
 vault.users(); // known also while locked
 ```
 
@@ -115,7 +141,7 @@ extractable for a moment while a user is added or a passphrase changed; in devic
 again): `vault.userEntry('anna')` is the entry as text (the server cannot unwrap it without the
 passphrase) and a fresh device takes it back with `vault.joinWithEntry(text, passphrase)`. The login
 secret the server checks must be derived apart from this key (the app's part). A stored bundle that
-cannot be read (or is of the other mode) is never replaced except by "start anew".
+cannot be read is never replaced except by "start anew". Data saved in the other mode (device / users) is recognised by its stored marker: `startVault()` answers with the text `modeMismatch` and `reason: 'configuration'` and offers no "start anew" (fix the `mode` instead).
 
 ### Locking without a reload, and other tabs
 
@@ -124,12 +150,27 @@ cannot be read (or is of the other mode) is never replaced except by "start anew
 from the instance. The stored keys stay, so `unlock(password)` (app lock on) or `loginUser(user, passphrase)`
 (users mode) opens again without a reload; `startVault()` also opens again (device mode without a lock) or
 reads the stored ring anew (users mode). Called on an open vault, `startVault()` closes it first: `readSlot`/`writeSlot` throw "not open" until its result is there, and with the app lock on (or users mode) the result is `locked`. `startAnew()` leaves the vault closed; only `startVault()` opens it again. `lockNow()` closes and then reloads. JavaScript cannot wipe memory:
-the references go, the garbage collector does the rest.
+the references go, the garbage collector does the rest. `close()` does **not** act on `VaultGate`: the gate keeps showing the app and `readSlot` throws, so the app must react itself (reload the page, or show its own login screen that calls `unlock` / `loginUser`).
 
 `vault.onExternalChange((change) => …)` tells you when another tab of the same app (same prefix) started
 anew (`change.kind === 'startAnew'`) or changed the keys — user added or removed, passphrase changed, app
-lock turned on or off (`'keys'`). The instance does not close itself: show a hint, call `close()`, and after a
-start anew reload. It uses a `BroadcastChannel` (`<prefix>-vault`); a browser without one neither announces
+lock turned on or off (`'keys'`). The instance does not close itself. The recommended reaction: `close()`, then
+`startVault()`, then by its result `unlock(password)` (`locked`), `loginUser(user, passphrase)` (`locked`, users
+mode), `setupFirstUser` (`setup`) or carry on (`open`); after a start anew a reload does the same.
+
+```ts
+const off = vault.onExternalChange(async () => {
+  await vault.close();
+  const start = await vault.startVault();
+  if (start.kind === 'locked')
+    showLogin(); // your own screen: unlock(password) / loginUser(user, passphrase)
+  else if (start.kind === 'setup')
+    showSetup(); // users mode: setupFirstUser(...)
+  else if (start.kind === 'error') showError(start.error);
+});
+```
+
+It uses a `BroadcastChannel` (`<prefix>-vault`); a browser without one neither announces
 nor hears. A custom `VaultEnvironment` may offer `blobLock`, `nameLock` and `signal` for the same jobs; `nameLock(name, work)` serialises writes and removals of one blob name across tabs (the browser environment uses a Web Lock `<prefix>-vault-blob:<name>`), and an environment without it loses that cross-tab serialisation per name.
 
 Texts in another language: `createVault({ prefix, slots, texts: { opening: '…', ... } })` or the

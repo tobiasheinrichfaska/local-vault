@@ -56,6 +56,7 @@ export interface VaultTexts {
   dataUnreadable: string;
   keyDamaged: string;
   keyMismatch: string;
+  modeMismatch: string;
   storageUnreachable: (reason: string) => string;
   wrongCurrentPassword: string;
   passwordTooShort: (min: number) => string;
@@ -139,6 +140,7 @@ export const DEFAULT_TEXTS: VaultTexts = {
     'Nothing was overwritten.',
   keyDamaged: 'The key of the data is damaged.',
   keyMismatch: 'The key of the data does not match this device.',
+  modeMismatch: 'The data was saved in the other mode (device / users).',
   storageUnreachable: (reason) => `Storage not reachable: ${reason}`,
   wrongCurrentPassword: 'The current password is wrong.',
   passwordTooShort: (min) =>

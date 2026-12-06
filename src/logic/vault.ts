@@ -419,6 +419,13 @@ export function parseUsersBundle(
   return entries.length > 0 ? { m: usersMarker(prefix), kind: 'users', entries } : undefined;
 }
 
+/** Which mode wrote this stored value, by its marker alone (undefined: neither; says nothing about damage). */
+export function storedMode(prefix: string, raw: unknown): 'device' | 'users' | undefined {
+  if (!isObject(raw)) return undefined;
+  if (raw.m === bundleMarker(prefix)) return 'device';
+  return raw.m === usersMarker(prefix) ? 'users' : undefined;
+}
+
 export const usersBundle = (prefix: string, entries: readonly UserEntry[]): UsersBundle => ({
   m: usersMarker(prefix),
   kind: 'users',

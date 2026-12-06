@@ -34,6 +34,7 @@ import {
   isSealed,
   isUserName,
   sameUser,
+  storedMode,
   type UserEntry,
   openUserEntry,
   parseUsersBundle,
@@ -69,9 +70,11 @@ export type StartResult =
  * `cryptoUnavailable` (no Web Crypto: an insecure page) and `storageUnavailable` (no IndexedDB) are
  * problems of the page, nothing is wrong with the data; `transient` (`notOpen`, `ringChanged`) means a
  * `close()`, a start anew or a key change got in the way, so trying again is right. No `reason`: the data
- * or the keys are the problem (`dataUnreadable`, `keyDamaged` ...).
+ * or the keys are the problem (`dataUnreadable`, `keyDamaged` ...). `configuration`: the stored keys are
+ * fine but belong to the other mode (device / users): the app's `mode` is wrong, nothing to give up.
  */
-export type StartErrorReason = 'cryptoUnavailable' | 'storageUnavailable' | 'transient';
+export type StartErrorReason =
+  'cryptoUnavailable' | 'storageUnavailable' | 'transient' | 'configuration';
 
 /**
  * What another instance on the same page (another tab) did: `startAnew` = it gave up the device's data
@@ -100,12 +103,20 @@ export interface Vault {
    * `setupFirstUser`, `joinWithEntry`) run one after the other.
    */
   startVault(): Promise<StartResult>;
-  /** With the app lock on; `false` for a wrong password (no error text). (Device mode.) */
+  /**
+   * With the app lock on; `false` for a wrong password (no error text). (Device mode.) Reads the stored
+   * bundle anew, so a lock another tab turned on counts at once; needs `startVault()` before (else the
+   * `notStarted` error).
+   */
   unlock(password: string): Promise<StartResult | false>;
   // ---- users mode (`config.mode === 'users'`): a key ring, the data key wrapped per user by his passphrase
   /** The first user: makes the data key, wraps it for him and opens. */
   setupFirstUser(user: string, passphrase: string, rounds?: number): Promise<StartResult>;
-  /** Opens with a user's passphrase; `false` for a wrong one (or an unknown user). */
+  /**
+   * Opens with a user's passphrase; `false` for a wrong one (or an unknown user). Reads the stored ring
+   * anew (a passphrase changed in another tab counts at once). In the state `setup` there is no ring: the
+   * `notStarted` error, call `setupFirstUser` (or `joinWithEntry`) first.
+   */
   loginUser(user: string, passphrase: string): Promise<StartResult | false>;
   /** The logged-in user (users mode, open vault). */
   currentUser(): string | undefined;
@@ -167,6 +178,8 @@ export interface Vault {
   /**
    * Stores the bytes encrypted; resolves when stored, rejects when the browser does not store them
    * (the old content is then still there). The browser's own error stays as `error.cause`
+   * The array is not copied (that would double the memory): do not change it until the promise has
+   * resolved, or the changed bytes are stored.
    * (`isQuotaError(error)` tells a full storage). While writing, the storage holds old and new
    * content; in memory, besides the given bytes, about three blocks.
    */
@@ -220,8 +233,10 @@ export interface Vault {
    * half-way — and only then the data key, the logged-in user and the opened
    * slots are dropped from this instance. Reads that already started (`getBytes`, `getBytesChunks`)
    * stop at their next step with the not-open error. The stored keys stay: afterwards `unlock` (app lock on) or `loginUser` (users
-   * mode) opens again with this instance's view of the keys, and `startVault()` opens again
-   * without a lock (or, in users mode, reads the stored ring anew — use it after `onExternalChange`).
+   * mode) opens again (both read the stored bundle/ring anew, so a change of another tab counts), and
+   * `startVault()` opens again without a lock (or, in users mode, reads the stored ring anew).
+   * `close()` does not act on `VaultGate`: the gate keeps showing the app and `readSlot` throws, so the app
+   * must react itself (reload the page or show its own login).
    * Device mode without the app lock has nothing to ask: only `startVault()` opens it again. Calling it
    * twice, or before a start, is fine. The listeners (`onError`, `onExternalChange`) stay.
    */
@@ -929,6 +944,8 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
         }
         const read = parseUsersBundle(prefix, stored, minRounds);
         if (!read) {
+          if (storedMode(prefix, stored) === 'device')
+            return { kind: 'error', error: texts.modeMismatch, reason: 'configuration' };
           damaged = true;
           return { kind: 'error', error: texts.keyDamaged };
         }
@@ -946,7 +963,10 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       if (staleOpening(since)) return { kind: 'error', error: texts.notOpen, reason: 'transient' };
       device = deviceKey;
       const read = parseBundle(prefix, storedBundle, minRounds);
-      if (storedBundle !== undefined && !read) return { kind: 'error', error: texts.keyDamaged };
+      if (storedBundle !== undefined && !read)
+        return storedMode(prefix, storedBundle) === 'users'
+          ? { kind: 'error', error: texts.modeMismatch, reason: 'configuration' }
+          : { kind: 'error', error: texts.keyDamaged };
       if (!read) {
         // first start: put-if-absent in one step, so a second tab starting at the same moment
         // takes this key instead of making another one (two keys = one tab's data unreadable)
@@ -997,7 +1017,18 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
         if (!device || !bundle) return { kind: 'error', error: texts.notStarted };
         const since = epoch;
         try {
-          const data = await openBundle(prefix, device, bundle, password);
+          // the stored bundle decides, never this instance's older view (another tab may have turned
+          // the app lock on: an instance that knows no lock must not open without the password)
+          const stored = await environment.readBundle();
+          if (staleOpening(since))
+            return { kind: 'error', error: texts.notOpen, reason: 'transient' };
+          const fresh = parseBundle(prefix, stored, minRounds);
+          if (!fresh)
+            return stored === undefined
+              ? { kind: 'error', error: texts.notStarted }
+              : { kind: 'error', error: texts.keyDamaged };
+          bundle = fresh;
+          const data = await openBundle(prefix, device, fresh, password);
           if (!data) return false;
           // unsaved slot values must reach the storage before the content is read from it; from then
           // on a write is refused until the content is read (never accepted and then lost)
@@ -1281,10 +1312,21 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       opens(async () => {
         needUsers();
         if (!ring) return { kind: 'error', error: texts.notStarted };
-        const entry = ring.entries.find((e) => sameUser(e.user, user));
-        if (!entry || typeof passphrase !== 'string') return false;
         const since = epoch;
         try {
+          // the stored ring decides, never this instance's older view (a passphrase changed or a user
+          // removed in another tab must count at once)
+          const stored = await environment.readBundle();
+          if (staleOpening(since))
+            return { kind: 'error', error: texts.notOpen, reason: 'transient' };
+          const fresh = parseUsersBundle(prefix, stored, minRounds);
+          if (!fresh)
+            return stored === undefined
+              ? { kind: 'error', error: texts.notStarted }
+              : { kind: 'error', error: texts.keyDamaged };
+          ring = fresh;
+          const entry = ring.entries.find((e) => sameUser(e.user, user));
+          if (!entry || typeof passphrase !== 'string') return false;
           const data = await openUserEntry(prefix, entry, passphrase);
           if (!data) return false;
           await settleAndClose(); // unsaved slot values first, then the content is read
