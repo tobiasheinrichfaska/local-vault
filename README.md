@@ -67,7 +67,16 @@ Only the slots in `config.slots` are used: a stored slot that is not listed is n
   error of a slot write comes later through `onError`.)
 - The openings (`startVault`, `setupFirstUser`) return a `StartResult`; `unlock`, `loginUser` and
   `joinWithEntry` return `StartResult | false` (`false`: wrong password or unknown user, no text).
-- Programming errors throw: an unknown slot, an invalid blob name, a read or write while the vault is
+- Synchronous methods (`readSlot`, `writeSlot`, `isVaultOpen`, `userEntry` ...) throw for programming
+  errors; every method that returns a Promise rejects instead and never throws synchronously (so
+  `vault.addUser(...).catch(...)` always catches). A refusal that is not a programming error is a text
+  or a `StartResult`, not an exception. The text of a rejected `putBytes` with a non-`Uint8Array` is
+  fixed English (`putBytes needs a Uint8Array.`, inside `texts.notSaved(...)`): it names a programming
+  error, not something to show a user.
+- `writeSlot` refuses a string with a lone surrogate (`slotNotWellFormed`), and a new password or
+  passphrase with one is refused (`passwordNotWellFormed`): it would be stored as U+FFFD. `unlock` and
+  `loginUser` do not check, so a password set earlier still opens.
+- Programming errors throw (reject, for Promise methods): an unknown slot, an invalid blob name, a read or write while the vault is
   closed, and a users call in device mode (`setupFirstUser`, `loginUser`, `joinWithEntry`, `addUser` ...:
   "This vault has no users"). The other way round nothing throws for the mode: in users mode `unlock`
   answers `{ kind: 'error' }`, and `setLock` / `removeLock` return the text `notDeviceMode` (they throw

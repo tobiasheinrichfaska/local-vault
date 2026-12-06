@@ -52,6 +52,7 @@ export interface VaultTexts {
   notOpen: string;
   slotUnreadable: string;
   notSavedUnreadable: string;
+  slotNotWellFormed: string;
   notSaved: (reason: string) => string;
   dataUnreadable: string;
   keyDamaged: string;
@@ -62,6 +63,7 @@ export interface VaultTexts {
   wrongCurrentPassword: string;
   passwordTooShort: (min: number) => string;
   passwordsDiffer: string;
+  passwordNotWellFormed: string;
   indexedDbUnavailable: string;
   cryptoUnavailable: string;
   vaultUnreachable: string;
@@ -81,6 +83,7 @@ export interface VaultTexts {
   entryUnreadable: string;
 }
 
+/** The English default of every text; an app passes only the ones it changes. */
 export const DEFAULT_TEXTS: VaultTexts = {
   title: '',
 
@@ -135,6 +138,7 @@ export const DEFAULT_TEXTS: VaultTexts = {
   notOpen: 'The data is not open yet.',
   slotUnreadable: 'The stored data could not be opened.',
   notSavedUnreadable: 'Not saved: the existing data could not be opened.',
+  slotNotWellFormed: 'Not saved: the text contains a lone surrogate (not well-formed Unicode).',
   notSaved: (reason) => `Not saved: ${reason}`,
   dataUnreadable:
     'The stored data cannot be opened with the key of this device (key missing or data damaged). ' +
@@ -148,6 +152,8 @@ export const DEFAULT_TEXTS: VaultTexts = {
   passwordTooShort: (min) =>
     `At least ${min} characters - a longer password protects better than a short PIN.`,
   passwordsDiffer: 'The two entries differ.',
+  passwordNotWellFormed:
+    'The password contains a character that cannot be stored (a lone surrogate).',
   indexedDbUnavailable: 'IndexedDB is not available',
   cryptoUnavailable: 'Encryption is not available (a secure https page is needed)',
   vaultUnreachable: 'Vault not reachable',
@@ -178,6 +184,7 @@ export function mergeTexts(base: VaultTexts, override?: Partial<VaultTexts>): Va
   return merged as unknown as VaultTexts;
 }
 
+/** The default texts with the given ones laid over them. */
 export function resolveTexts(texts?: Partial<VaultTexts>): VaultTexts {
   return mergeTexts(DEFAULT_TEXTS, texts);
 }

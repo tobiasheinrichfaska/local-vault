@@ -100,8 +100,8 @@ The German strings of the original now belong to the app (its `VAULT_TEXTS`). Fi
 `lockOffInfo`, `currentPassword`, `newPassword`, `repeatPassword`, `turnOnButton`,
 `changePasswordButton`, `turnOffButton`, `lockNowButton`, `busy`, `lockTurnedOn`,
 `passwordChanged`, `lockTurnedOff`; returned messages: `notStarted`, `notOpen`, `slotUnreadable`,
-`notSavedUnreadable`, `notSaved(reason)`, `dataUnreadable`, `keyDamaged`, `keyMismatch`, `modeMismatch`, `newerVersion`,
-`storageUnreachable(reason)`, `wrongCurrentPassword`, `passwordTooShort(min)`, `passwordsDiffer`,
+`notSavedUnreadable`, `slotNotWellFormed`, `notSaved(reason)`, `dataUnreadable`, `keyDamaged`, `keyMismatch`, `modeMismatch`, `newerVersion`,
+`storageUnreachable(reason)`, `wrongCurrentPassword`, `passwordTooShort(min)`, `passwordsDiffer`, `passwordNotWellFormed`,
 `indexedDbUnavailable`, `cryptoUnavailable`, `vaultUnreachable`, `vaultNotStored`, `vaultBlocked`, `invalidRounds(min, max)`,
 `ringChanged`, `lockChangedElsewhere`, `startAnewYes`, `startAnewNo`; users mode: `userLabel`, `setupTitle`, `setupInfo`, `setupButton`, `loginButton`, `wrongLogin`
 (gate) and `notUsersMode`, `notDeviceMode`, `alreadySetUp`, `invalidUser`, `userExists`, `unknownUser`,

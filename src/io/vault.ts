@@ -32,7 +32,8 @@ import {
   createDataKey,
   createUserEntry,
   isSealed,
-  isUserName,
+  isNewUserName,
+  isWellFormed,
   sameUser,
   storedMode,
   storedNewer,
@@ -59,6 +60,10 @@ import {
   type VaultEnvironment,
 } from './environment.ts';
 
+/**
+ * The outcome of an opening: `open`, `locked` (needs `unlock` / `loginUser`), `setup` (users mode, no ring
+ * yet) or an `error` with its text (and a `reason` where the app may try again).
+ */
 export type StartResult =
   | { readonly kind: 'open' }
   | { readonly kind: 'locked' }
@@ -1077,6 +1082,12 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
         report(error);
         return error;
       }
+      // a lone surrogate would be stored as U+FFFD: the memory would differ from the storage
+      if (typeof value === 'string' && !isWellFormed(value)) {
+        const error = texts.slotNotWellFormed;
+        report(error);
+        return error;
+      }
       o.content.set(slot, value);
       waiting.set(slot, value);
       running ??= Promise.resolve().then(work);
@@ -1151,10 +1162,12 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       });
     },
 
-    getBytesChunks(name) {
+    // (an async generator: an invalid name or a closed vault shows at the first step, never as a
+    // synchronous throw)
+    async *getBytesChunks(name) {
       blobName(name);
       const o = requireOpen();
-      return readChunks(o, name);
+      yield* readChunks(o, name);
     },
 
     async removeBytes(name) {
@@ -1302,7 +1315,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
         needUsers();
         if (ring) return { kind: 'error', error: texts.alreadySetUp };
         if (damaged) return { kind: 'error', error: texts.keyDamaged };
-        if (!isUserName(user)) return { kind: 'error', error: texts.invalidUser };
+        if (!isNewUserName(user)) return { kind: 'error', error: texts.invalidUser };
         const weak = checkPassword(passphrase, passphrase, texts);
         if (weak) return { kind: 'error', error: weak };
         const bad = roundsProblem(rounds);
@@ -1363,14 +1376,14 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
     currentUser: () => (opened && !closing ? loggedUser : undefined),
     users: () => ring?.entries.map((e) => e.user) ?? [],
 
-    addUser(user, passphrase, by, rounds) {
+    async addUser(user, passphrase, by, rounds) {
       needUsers();
       requireOpen();
       const anewAt = anews; // before the queue and the key derivation: see changeRing
       return serial(async () => {
         requireOpen(); // closed while this change was queued
         if (!ring) return texts.notStarted;
-        if (!isUserName(user)) return texts.invalidUser;
+        if (!isNewUserName(user)) return texts.invalidUser;
         if (ring.entries.some((e) => sameUser(e.user, user))) return texts.userExists;
         const weak = checkPassword(passphrase, passphrase, texts);
         if (weak) return weak;
@@ -1402,7 +1415,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       });
     },
 
-    removeUser(user) {
+    async removeUser(user) {
       needUsers();
       requireOpen();
       const anewAt = anews; // before the queue and the key derivation: see changeRing
@@ -1419,7 +1432,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       });
     },
 
-    changeUserPassphrase(user, current, next, rounds) {
+    async changeUserPassphrase(user, current, next, rounds) {
       needUsers();
       requireOpen();
       const anewAt = anews; // before the queue and the key derivation: see changeRing

@@ -322,6 +322,7 @@ function ErrorView({ children }: { children: ReactNode }) {
   );
 }
 
+/** Opens the vault before the app (children) is shown: the lock / login / setup page, the re-lock in the background. */
 export function VaultGate({ vault, texts: override, children }: VaultGateProps) {
   const texts = override ? mergeTexts(vault.texts, override) : vault.texts;
   const [start, setStart] = useState<StartResult | undefined>();

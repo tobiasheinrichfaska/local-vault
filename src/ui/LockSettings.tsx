@@ -116,7 +116,11 @@ function DeviceLockSettings({ vault, texts: override }: LockSettingsProps) {
           </button>
         </>
       )}
-      {busy && <p style={ui.small}>{texts.busy}</p>}
+      {busy && (
+        <p role="status" style={ui.small}>
+          {texts.busy}
+        </p>
+      )}
       {error && <ErrorLine id={errorId}>{error}</ErrorLine>}
       {info && <p role="status">{info}</p>}
     </Card>

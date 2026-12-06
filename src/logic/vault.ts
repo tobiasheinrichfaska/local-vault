@@ -12,6 +12,7 @@ const bundleMarker = (prefix: string) => `${prefix}-vault-bundle:1`;
 const AES = { name: 'AES-GCM', length: 256 } as const;
 /** OWASP 2023 for PBKDF2-HMAC-SHA256; about a second on a phone, once per unlocking. */
 export const ROUNDS = 600_000;
+/** Fewest characters (code points) a newly set password or passphrase may have. */
 export const MIN_PASSWORD = 6;
 /** Highest PBKDF2 round count taken, written or read (a stored value above it is refused, not computed). */
 export const MAX_ROUNDS = 3_000_000;
@@ -45,11 +46,13 @@ export function createDataKey(): Promise<CryptoKey> {
   return crypto.subtle.generateKey(AES, true, ['encrypt', 'decrypt']);
 }
 
+/** A sealed text as stored: the IV and the ciphertext (with the GCM tag). */
 export interface Piece {
   readonly iv: Uint8Array;
   readonly ct: Uint8Array;
 }
 
+/** Encrypts a text under the data key, bound to the prefix and the slot name (authenticated data). */
 export async function seal(
   prefix: string,
   key: CryptoKey,
@@ -122,6 +125,7 @@ export function isSealed(prefix: string, raw: string): boolean {
   return pieceFrom(prefix, raw) !== undefined;
 }
 
+/** Decrypts a sealed text of this slot; undefined if it does not open (wrong key, slot or damaged). */
 export async function openText(
   prefix: string,
   key: CryptoKey,
@@ -219,6 +223,7 @@ export async function bundleWithLock(
   };
 }
 
+/** The stored key bundle, strictly checked; undefined for anything else (also rounds out of limits). */
 export function parseBundle(
   prefix: string,
   raw: unknown,
@@ -282,14 +287,28 @@ export async function openBundle(
   }
 }
 
-/** Why a password is not taken, or undefined. */
+/**
+ * Whether a string is well-formed Unicode (no lone surrogate). A lone surrogate becomes U+FFFD when
+ * encrypted, so two different texts would be stored alike.
+ */
+export function isWellFormed(v: string): boolean {
+  const native = (v as { isWellFormed?: () => boolean }).isWellFormed;
+  if (typeof native === 'function') return native.call(v);
+  return !/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(v);
+}
+
+/** Why a password is not taken (when setting one), or undefined. */
 export function checkPassword(
   password: string,
   repeated: string,
-  texts: Pick<typeof DEFAULT_TEXTS, 'passwordTooShort' | 'passwordsDiffer'> = DEFAULT_TEXTS,
+  texts: Pick<typeof DEFAULT_TEXTS, 'passwordTooShort' | 'passwordsDiffer'> &
+    Partial<Pick<typeof DEFAULT_TEXTS, 'passwordNotWellFormed'>> = DEFAULT_TEXTS,
 ): string | undefined {
   if (typeof password !== 'string' || [...password].length < MIN_PASSWORD)
     return texts.passwordTooShort(MIN_PASSWORD);
+  // only when setting: a lone surrogate would collide with U+FFFD (unlock and login never refuse)
+  if (!isWellFormed(password))
+    return texts.passwordNotWellFormed ?? DEFAULT_TEXTS.passwordNotWellFormed;
   if (password !== repeated) return texts.passwordsDiffer;
   return undefined;
 }
@@ -303,6 +322,7 @@ export function checkPassword(
 
 const usersMarker = (prefix: string) => `${prefix}-vault-users:1`;
 
+/** One user's wrapped entry of the key ring: his name, the PBKDF2 rounds and salt, and the wrapped data key. */
 export interface UserEntry {
   readonly user: string;
   readonly rounds: number;
@@ -310,18 +330,27 @@ export interface UserEntry {
   readonly iv: string;
   readonly ct: string;
 }
+/** The stored key ring of users mode: the marker and one entry per user. */
 export interface UsersBundle {
   readonly m: string;
   readonly kind: 'users';
   readonly entries: readonly UserEntry[];
 }
 
+/** Whether a name is valid as stored: 1 to 64 code points, no control characters, no outer whitespace. */
 export const isUserName = (v: unknown): v is string =>
   typeof v === 'string' &&
   v !== '' &&
   [...v].length <= 64 &&
   !/[\u0000-\u001f\u007f]/.test(v) &&
   v === v.trim();
+
+/**
+ * A name that may be newly stored: valid as typed and still valid after the NFC normalization that
+ * `createUserEntry` applies (which can lengthen it). Stored names are read with `isUserName` alone.
+ */
+export const isNewUserName = (v: unknown): v is string =>
+  isUserName(v) && isUserName(v.normalize('NFC'));
 
 /** Whether two typed names are one user (NFC-normalized; entries stored before that keep their name as stored). */
 export const sameUser = (a: string, b: string): boolean =>
@@ -442,6 +471,7 @@ export function storedNewer(prefix: string, raw: unknown): boolean {
   return false;
 }
 
+/** Makes the key ring (as stored) from its entries. */
 export const usersBundle = (prefix: string, entries: readonly UserEntry[]): UsersBundle => ({
   m: usersMarker(prefix),
   kind: 'users',
@@ -470,6 +500,7 @@ export function userEntryFromText(
 /** Minutes in the background after which the app locks again (with the lock on). */
 export const LOCK_AFTER_MINUTES = 5;
 
+/** Whether the app was in the background long enough (`LOCK_AFTER_MINUTES`) to lock again; a bad clock locks. */
 export function shouldRelock(hiddenSince: number | undefined, now: number): boolean {
   if (hiddenSince === undefined) return false;
   const away = now - hiddenSince;
