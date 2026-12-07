@@ -298,6 +298,8 @@ describe('gate: errors of the open vault', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Read' }));
     expect(screen.queryByText(/quota exceeded/)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button', { name: vault.texts.dismissErrors })).toBeNull();
   });
 });
 

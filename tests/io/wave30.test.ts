@@ -161,6 +161,13 @@ describe('W30 unlock and loginUser: the stored keys are gone', () => {
     await base.clearBundle();
     expect(await v.loginUser('alice', ALICE)).toEqual({ kind: 'error', error: T.notStarted });
   });
+
+  it('loginUser before startVault answers notStarted although a ring is stored (wave 32)', async () => {
+    const { base } = await usersAlice();
+    const other = createVault(usr, base);
+    expect(await other.loginUser('alice', ALICE)).toEqual({ kind: 'error', error: T.notStarted });
+    expect(other.isVaultOpen()).toBe(false);
+  });
 });
 
 describe('W30 rounds are refused with their own text', () => {
