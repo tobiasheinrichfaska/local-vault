@@ -2,7 +2,7 @@
 
 Source of the old names: the vault of the web app it was extracted from (`src/logic/vault.ts`,
 `src/logic/base64url.ts`, `src/io/vault.ts`, `src/ui/VaultGate.tsx`). New names: `local-vault`,
-public entry `src/index.ts`. Behaviour is the same except for the deliberate changes listed in `CLAUDE.md` under "Behaviour changes of the first audit waves" and "Behaviour changes of the audit waves 2026-12-02 … 23" (the complete lists: for example `setLock` refuses passwords under 6 characters, "start anew" asks on the page instead of `window.confirm`, `getBytes`/`getBytesChunks` fail once the vault is closed, `putBytes` requires a `Uint8Array`, storage errors of `unlock`/`loginUser`/`joinWithEntry` come as a `StartResult`); the structural changes are:
+public entry `src/index.ts`. Behaviour is the same except for the deliberate changes listed in `CLAUDE.md` under "Behaviour changes of the first audit waves" and "Behaviour changes of the audit waves 2026-12-02 … 30" (the complete lists: for example `setLock` refuses passwords under 6 characters, "start anew" asks on the page instead of `window.confirm`, `getBytes`/`getBytesChunks` fail once the vault is closed, `putBytes` requires a `Uint8Array`, storage errors of `unlock`/`loginUser`/`joinWithEntry` come as a `StartResult`); the structural changes are:
 
 - **Instance instead of module state.** `createVault(config, env?)` returns an object; two vaults
   (or two tests) share nothing.
@@ -106,6 +106,8 @@ The German strings of the original now belong to the app (its `VAULT_TEXTS`). Fi
 `ringChanged`, `lockChangedElsewhere`, `startAnewYes`, `startAnewNo`; users mode: `userLabel`, `setupTitle`, `setupInfo`, `setupButton`, `loginButton`, `wrongLogin`
 (gate) and `notUsersMode`, `notDeviceMode`, `alreadySetUp`, `invalidUser`, `userExists`, `unknownUser`,
 `cannotRemoveSelf`, `lastUser`, `entryUnreadable` (returned messages).
+
+An **empty** text (`''`, or a text function that answers `''`) is ignored and the English default stays (wave 29; only `title` may be `''`, meaning no heading): the vault answers a refusal with its text and an empty text would read as "no problem". An app that hid a hint with an empty text (`forgottenHint: ''`, `lockOffInfo: ''`) gets the default now; hide it by not rendering the card.
 
 ## Additions after the extraction (no old name)
 

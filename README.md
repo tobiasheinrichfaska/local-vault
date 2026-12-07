@@ -204,7 +204,7 @@ nor hears. A custom `VaultEnvironment` may offer `blobLock`, `nameLock` and `sig
 
 Texts in another language: `createVault({ prefix, slots, texts: { opening: '…', ... } })` or the
 `texts` prop of the components; every field of `VaultTexts` has an English default
-(`DEFAULT_TEXTS`). For tests use `createVault(config, memoryEnvironment())`.
+(`DEFAULT_TEXTS`); an empty text (`''`, or a text function that answers `''`) is ignored and keeps the English default (only `title` may be `''`: no heading), so a hint cannot be hidden by an empty text. For tests use `createVault(config, memoryEnvironment())`.
 
 Rules the vault keeps: a plain value in a slot is never read; an unreadable slot is never
 overwritten; reading or writing while closed throws; turning the lock on/off or a new password
