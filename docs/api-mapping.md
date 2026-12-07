@@ -2,7 +2,7 @@
 
 Source of the old names: the vault of the web app it was extracted from (`src/logic/vault.ts`,
 `src/logic/base64url.ts`, `src/io/vault.ts`, `src/ui/VaultGate.tsx`). New names: `local-vault`,
-public entry `src/index.ts`. Behaviour is the same except for the deliberate changes listed in `CLAUDE.md` under "Behaviour changes of the first audit waves" and "Behaviour changes of the audit waves 2026-12-02 … 35" (the complete lists: for example `setLock` refuses passwords under 6 characters, "start anew" asks on the page instead of `window.confirm`, `getBytes`/`getBytesChunks` fail once the vault is closed, `putBytes` requires a `Uint8Array`, storage errors of `unlock`/`loginUser`/`joinWithEntry` come as a `StartResult`); the structural changes are:
+public entry `src/index.ts`. Behaviour is the same except for the deliberate changes listed in `CLAUDE.md` under "Behaviour changes of the first audit waves" and "Behaviour changes of the audit waves 2026-12-02 … 36" (the complete lists: for example `setLock` refuses passwords under 6 characters, "start anew" asks on the page instead of `window.confirm`, `getBytes`/`getBytesChunks` fail once the vault is closed, `putBytes` requires a `Uint8Array`, storage errors of `unlock`/`loginUser`/`joinWithEntry` come as a `StartResult`); the structural changes are:
 
 - **Instance instead of module state.** `createVault(config, env?)` returns an object; two vaults
   (or two tests) share nothing.
