@@ -646,6 +646,30 @@ describe('wave 28: fields and buttons', () => {
     expect(button.disabled).toBe(true);
   });
 
+  it('gate (users): three known users start empty; after one is removed down to one, that one is filled in', async () => {
+    const env = memoryEnvironment();
+    const first = createVault(USERS, env);
+    await first.startVault();
+    await first.setupFirstUser('anna', PASSWORD, ROUNDS);
+    await first.addUser('bob', PASSWORD, { user: 'anna', passphrase: PASSWORD }, ROUNDS);
+    await first.addUser('cleo', PASSWORD, { user: 'anna', passphrase: PASSWORD }, ROUNDS);
+    await first.close();
+    gate(createVault(USERS, env));
+    await screen.findByText('Locked');
+    expect((screen.getByLabelText('User') as HTMLInputElement).value).toBe('');
+    cleanup();
+
+    const second = createVault(USERS, env);
+    await second.startVault();
+    await second.loginUser('anna', PASSWORD);
+    expect(await second.removeUser('bob')).toBeUndefined();
+    expect(await second.removeUser('cleo')).toBeUndefined();
+    await second.close();
+    gate(createVault(USERS, env));
+    await screen.findByText('Locked');
+    expect((screen.getByLabelText('User') as HTMLInputElement).value).toBe('anna');
+  });
+
   it('gate (users): one known user is filled in, the setup button needs a user and a passphrase', async () => {
     const env = memoryEnvironment();
     const first = createVault(USERS, env);
