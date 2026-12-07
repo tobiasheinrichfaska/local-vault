@@ -583,13 +583,19 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
   async function createRing(
     entry: UserEntry,
     anewAt: number,
+    since: number,
   ): Promise<Extract<StartResult, { kind: 'error' }> | undefined> {
     // a start anew ran while the entry was derived: its key is dead, write nothing (checked again in
     // the storage step itself, which is the last moment this can still be stopped)
-    if (anewAt !== anews) return { kind: 'error', error: texts.notOpen, reason: 'transient' };
+    // A close() (epoch) is stopped the same way: the opening would answer `notOpen` anyway, and a ring
+    // written then would make that answer a lie (a retry would find a ring, `setupFirstUser` `alreadySetUp`).
+    if (anewAt !== anews || since !== epoch)
+      return { kind: 'error', error: texts.notOpen, reason: 'transient' };
     try {
       const result = await environment.updateBundle((stored) =>
-        stored === undefined && anewAt === anews ? usersBundle(prefix, [entry]) : undefined,
+        stored === undefined && anewAt === anews && since === epoch
+          ? usersBundle(prefix, [entry])
+          : undefined,
       );
       // a start anew since the call began (`anewAt`, read before its first await) emptied or will empty
       // the storage: a ring put into memory now would be a ghost (login with a dead key)
@@ -602,6 +608,8 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
         announce('keys');
         return undefined;
       }
+      // closed while the storage step ran: nothing was written (the step refused), the opening ends
+      if (since !== epoch) return { kind: 'error', error: texts.notOpen, reason: 'transient' };
       const other = parseUsersBundle(prefix, result.value, minRounds);
       if (other) {
         ring = other;
@@ -1337,7 +1345,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
             roundsOf(rounds),
             minRounds,
           );
-          const problem = await createRing(entry, anewAt);
+          const problem = await createRing(entry, anewAt, since);
           if (problem) return problem;
           const data = await openUserEntry(prefix, entry, passphrase);
           return data ? openUsers(data, entry, since) : { kind: 'error', error: texts.keyMismatch };
@@ -1492,7 +1500,7 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
         try {
           const data = await openUserEntry(prefix, entry, passphrase);
           if (!data) return false;
-          const problem = await createRing(entry, anewAt);
+          const problem = await createRing(entry, anewAt, since);
           return problem ?? (await openUsers(data, entry, since));
         } catch (error) {
           return unreachable(error);
