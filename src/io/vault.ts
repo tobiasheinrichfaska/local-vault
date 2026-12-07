@@ -214,7 +214,7 @@ export interface Vault {
   /**
    * Names of all blobs with their size in bytes (the plain bytes, not the encrypted ones), sorted;
    * with `startsWith` only those beginning so. For showing what takes the room. A blob whose head
-   * cannot be opened is listed with size 0.
+   * cannot be opened (also an earlier one-piece blob that cannot be opened) is listed with size 0.
    */
   listBytesInfo(startsWith?: string): Promise<{ name: string; size: number }[]>;
   /**
@@ -286,9 +286,6 @@ interface Opened {
   /** Slots that could not be opened — never overwritten. */
   readonly unreadable: Set<string>;
 }
-
-/** AES-GCM adds a 16-byte tag to the plain length. */
-const GCM_TAG = 16;
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -1241,8 +1238,11 @@ export function createVault(config: VaultConfig, env?: VaultEnvironment): Vault 
       for (const { name, record } of heads) {
         if (!name.startsWith(startsWith) || !isBlobName(name)) continue;
         let size = 0;
-        if (record.v === undefined) size = Math.max(0, record.ct.byteLength - GCM_TAG);
-        else {
+        if (record.v === undefined) {
+          // the earlier format: the piece is opened (as a head is), a damaged one is listed with size 0
+          size = (await openPiece(prefix, o.data, legacySlot(name), record))?.length ?? 0;
+          stillOpen(o);
+        } else {
           try {
             size = (await openHead(o.data, name, record)).size;
           } catch {
