@@ -153,9 +153,9 @@ Notizen: ______________________________
 1. Dieselbe App in Tab A und Tab B öffnen und entsperren.
 2. In Tab B ein Passwort ändern (oder Benutzer hinzufügen/entfernen); Tab A beobachten.
 3. In Tab B „Start anew“ ausführen; Tab A beobachten.
-4. Tab A in den Hintergrund legen, in Tab B etwas ändern, Tab A öffnen.
+4. Tab A in den Hintergrund legen (nicht schließen), in Tab B etwas ändern, danach Tab A öffnen: der Hinweis ist schon da. Dann in Tab B die App neu starten, ohne dass Tab A schon geöffnet ist: einen dritten Tab C erst nach der Änderung in Tab B öffnen und prüfen, dass er den neuen Stand ohne Hinweis liest.
 
-**Erwartung:** Tab A meldet die Änderung beziehungsweise das Neubeginnen (die Instanz schließt sich nicht von selbst; die App zeigt den Hinweis, schließt und lädt neu). Tab B (der Absender) bekommt keine eigene Meldung. Was passierte, während Tab A nicht zuhörte, sieht Tab A erst beim Neustart.
+**Erwartung:** Tab A meldet die Änderung beziehungsweise das Neubeginnen (die Instanz schließt sich nicht von selbst; die App zeigt den Hinweis, schließt und lädt neu). Tab B (der Absender) bekommt keine eigene Meldung. Ein Tab im Hintergrund hört weiter und zeigt den Hinweis; nur ein noch nicht gestarteter Tab (Tab C) hört frühere Änderungen nicht und liest beim Start den neuen Stand.
 
 **Ergebnis:** ☐ bestanden ☐ fehlgeschlagen — Datum: ______ Gerät/Browser: ______ Kürzel: ____
 Notizen: ______________________________

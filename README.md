@@ -36,9 +36,10 @@ The `prepare` script builds `dist/` when installing from Git, so no build step i
 React (`react`, `react-dom`) is a **peer dependency**: the app brings its own. The package is for web
 apps only (IndexedDB, localStorage, Web Crypto), not for React Native native builds.
 
-**Browsers:** the code is compiled to ES2022, but the syntax it uses is ES2021 at most (`??=`); the only
-ES2022 feature is the `cause` option of `Error`, which an older browser ignores. So any browser with ES2021
-syntax and the required APIs works: Web Crypto (`crypto.subtle`, AES-GCM, PBKDF2), IndexedDB (a `CryptoKey`
+**Browsers:** the code is compiled to ES2022 (`target` in `tsconfig.json`). The emitted code has ES2022 class fields
+(`dist/logic/lock.js`, class `RwLock`; Safari 14.0 has none, so a parser error there) besides ES2021 syntax
+(`??=`) and the `cause` option of `Error`, which an older browser ignores. So a browser that parses ES2022 class
+fields and has the required APIs works: Web Crypto (`crypto.subtle`, AES-GCM, PBKDF2), IndexedDB (a `CryptoKey`
 must be storable in it) and `localStorage`. `BroadcastChannel` and Web Locks are optional (without them there
 is no cross-tab notice and no cross-tab serialisation, see Known Limitations in `CLAUDE.md`);
 `String.prototype.isWellFormed` is optional (a fallback checks lone surrogates). No minimum browser versions
@@ -60,7 +61,7 @@ export const vault = createVault({ prefix: 'app', slots: ['data'] });
 
 // Inside the open vault:
 const refused = vault.writeSlot('data', JSON.stringify(state)); // in memory at once, encrypted write follows
-if (refused) showToast(refused); // string = refused (slot unreadable), undefined = taken
+if (refused) showToast(refused); // string = refused (slot unreadable, or a string with a lone surrogate: slotNotWellFormed), undefined = taken
 const raw = vault.readSlot('data'); // string | null; throws while closed or unreadable
 vault.onError((message) => showToast(message)); // storage errors after the fact
 
@@ -125,8 +126,8 @@ Peak memory is the bytes plus about three blocks. Blobs of the earlier one-piece
 An interrupted write (tab closed) can leave blocks that belong to no blob: `await vault.sweepBlobs()`
 (call it at the start, once the vault is open) removes them and returns `{ removed }`. It never touches a
 complete blob or a write on its way: blob writes hold a lock shared, the sweep holds it exclusive — a Web
-Lock named `<prefix>-vault-blobs`, so other tabs are covered; in a browser without Web Locks only this
-instance's writes are, so sweep there while no other tab is open. An app that uses only blobs
+Lock named `<prefix>-vault-blobs`, so other tabs are covered; in a browser without Web Locks only the writes within this
+page are, so sweep there while no other tab is open. An app that uses only blobs
 configures `slots: []`.
 
 Names: lower case, digits and `. _ : / -`, up to 200 characters, and a name must start with a lower-case letter or digit (`isBlobName`). `saved()` waits for
@@ -143,7 +144,7 @@ unavailable) wrap `navigator.storage`.
 `createVault({ prefix, slots, mode: 'users' })` swaps the device lock for a **key ring**: the data key is
 stored only wrapped by a key from each user's passphrase (PBKDF2, 600 000 rounds by default; whole
 numbers from 100 000 to 3 000 000 are taken, written or read — `minRounds` in the configuration lowers
-the lower end, tests only), one entry per user. User names are stored NFC-normalised but are case-sensitive (`Bernd` and `bernd` are two users); a name is valid when its NFC form has 1 to 64 code points (check it beforehand with `isNewUserName`); a new name with a lone surrogate is refused (stored ones stay readable).
+the lower end, tests only), one entry per user. User names are stored NFC-normalised but are case-sensitive (`Bernd` and `bernd` are two users); a name is valid when its NFC form has 1 to 64 code points, no control characters and no leading or trailing whitespace (check it beforehand with `isNewUserName`); a new name with a lone surrogate is refused (stored ones stay readable).
 Nothing opens without a login; the device key plays no part. The gate shows a set-up (first user) and a
 login (user + passphrase); `LockSettings` renders nothing in this mode.
 
@@ -159,7 +160,7 @@ const added = await vault.addUser('bernd', 'his passphrase', {
   passphrase: 'a long passphrase',
 });
 const removed = await vault.removeUser('bernd'); // never yourself
-const changed = await vault.changeUserPassphrase('anna', 'old', 'new');
+const changed = await vault.changeUserPassphrase('anna', 'a long passphrase', 'a new passphrase');
 vault.users(); // known also while locked
 ```
 
@@ -169,7 +170,7 @@ extractable for a moment while a user is added or a passphrase changed; in devic
 again): `vault.userEntry('anna')` is the entry as text (the server cannot unwrap it without the
 passphrase) and a fresh device takes it back with `vault.joinWithEntry(text, passphrase)`. The login
 secret the server checks must be derived apart from this key (the app's part). A stored bundle that
-cannot be read is never replaced except by "start anew". Data saved in the other mode (device / users) is recognised by its stored marker: `startVault()` answers with the text `modeMismatch` and `reason: 'configuration'` and offers no "start anew" (fix the `mode` instead); `unlock`, `loginUser`, `setupFirstUser` and `joinWithEntry` answer the same. A bundle or ring whose marker has another version number (`<prefix>-vault-bundle:2`, saved by a newer package) is named `newerVersion` with the same reason (a package downgrade must not lead to "start anew"); a slot of a newer version still reads as unreadable data.
+cannot be read is never replaced except by "start anew". Data saved in the other mode (device / users) is recognised by its stored marker: `startVault()` answers with the text `modeMismatch` and `reason: 'configuration'` and offers no "start anew" (fix the `mode` instead); `setupFirstUser` and `joinWithEntry` answer the same. `unlock` and `loginUser` answer it only when the instance was started before and the stored data changed afterwards (another tab, or a changed mode); on a fresh start over such data `loginUser` (users mode) and `unlock` (device mode) answer `notStarted`, and `unlock` in users mode always answers `notDeviceMode`. A bundle or ring whose marker has another version number (`<prefix>-vault-bundle:2`, saved by a newer package) is named `newerVersion` with the same reason (a package downgrade must not lead to "start anew"); a slot of a newer version still reads as unreadable data.
 
 ### Locking without a reload, and other tabs
 
