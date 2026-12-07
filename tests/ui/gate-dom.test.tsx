@@ -3,20 +3,25 @@
 // The vault is a real one over `memoryEnvironment()`.
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { memoryEnvironment, type VaultEnvironment } from '../../src/io/environment.ts';
+import {
+  browserEnvironment,
+  memoryEnvironment,
+  type VaultEnvironment,
+} from '../../src/io/environment.ts';
 import { createVault, type Vault } from '../../src/io/vault.ts';
 import { LockSettings } from '../../src/ui/LockSettings.tsx';
 import { VaultGate } from '../../src/ui/VaultGate.tsx';
 import type { VaultConfig } from '../../src/logic/config.ts';
+import type { VaultTexts } from '../../src/logic/texts.ts';
 
 const CONFIG: VaultConfig = { prefix: 'app', slots: ['data'] };
 const USERS: VaultConfig = { prefix: 'app', slots: ['data'], mode: 'users' };
 const ROUNDS = 100_000; // the lowest the vault accepts: keeps the tests quick
 const PASSWORD = 'correct horse';
 
-const gate = (vault: Vault) =>
+const gate = (vault: Vault, texts?: Partial<VaultTexts>) =>
   render(
-    <VaultGate vault={vault}>
+    <VaultGate vault={vault} {...(texts ? { texts } : {})}>
       <p>APP-CONTENT</p>
     </VaultGate>,
   );
@@ -175,6 +180,103 @@ describe('gate: unreadable data', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Yes, discard it' }));
     await screen.findByText('disk gone');
     expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+describe('gate: no encryption / no IndexedDB', () => {
+  for (const key of ['cryptoUnavailable', 'indexedDbUnavailable'] as const) {
+    it(`${key}: shows the text, no "Start anew" card and no hint`, async () => {
+      const vault = createVault(CONFIG, memoryEnvironment());
+      const text = vault.texts[key];
+      vi.spyOn(vault, 'startVault').mockResolvedValue({
+        kind: 'error',
+        error: text,
+        reason: key === 'cryptoUnavailable' ? 'cryptoUnavailable' : 'storageUnavailable',
+      });
+      gate(vault);
+      await screen.findByText(text);
+      expect(screen.queryByText('APP-CONTENT')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Start anew' })).toBeNull();
+      expect(screen.queryByText(vault.texts.errorHint)).toBeNull();
+    });
+  }
+
+  it('wrong mode (reason configuration, real: users vault over device data): only the message, no hint, no "Start anew"', async () => {
+    const env = memoryEnvironment();
+    const device = createVault(CONFIG, env);
+    expect((await device.startVault()).kind).toBe('open');
+    const vault = createVault(USERS, env);
+    gate(vault);
+    await screen.findByText(vault.texts.modeMismatch);
+    expect(screen.queryByText('APP-CONTENT')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start anew' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.queryByText(vault.texts.errorHint)).toBeNull();
+  });
+
+  it('reason configuration (mocked): only the message, never the "Start anew" card', async () => {
+    const vault = createVault(CONFIG, memoryEnvironment());
+    vi.spyOn(vault, 'startVault').mockResolvedValue({
+      kind: 'error',
+      error: 'wrong mode here',
+      reason: 'configuration',
+    });
+    gate(vault);
+    await screen.findByText('wrong mode here');
+    expect(screen.queryByRole('button', { name: 'Start anew' })).toBeNull();
+    expect(screen.queryByText(vault.texts.errorHint)).toBeNull();
+  });
+
+  it('a real start without IndexedDB (browser environment): no "Start anew" either', async () => {
+    vi.stubGlobal('indexedDB', undefined);
+    const vault = createVault(CONFIG, browserEnvironment('gate'));
+    gate(vault);
+    await screen.findByText(new RegExp(vault.texts.indexedDbUnavailable));
+    expect(screen.queryByRole('button', { name: 'Start anew' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('empty text overrides do not hide the card of a real data problem', async () => {
+    const env = memoryEnvironment();
+    const vault = createVault(CONFIG, env);
+    env.write(vault.storageName('data'), 'plain');
+    gate(vault, { indexedDbUnavailable: '', cryptoUnavailable: '' });
+    await screen.findByText('Data not opened');
+    expect(screen.getByRole('button', { name: 'Start anew' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('a transient failure offers "Try again" (no "Start anew"), which starts the vault again', async () => {
+    const vault = createVault(CONFIG, memoryEnvironment());
+    const start = vi
+      .spyOn(vault, 'startVault')
+      .mockResolvedValueOnce({ kind: 'error', error: vault.texts.ringChanged, reason: 'transient' })
+      .mockResolvedValueOnce({ kind: 'open' });
+    gate(vault);
+    await screen.findByText(vault.texts.ringChanged);
+    expect(screen.queryByRole('button', { name: 'Start anew' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByText('APP-CONTENT');
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  it('"Try again" uses the text override', async () => {
+    const vault = createVault(CONFIG, memoryEnvironment());
+    vi.spyOn(vault, 'startVault').mockResolvedValue({
+      kind: 'error',
+      error: 'x',
+      reason: 'transient',
+    });
+    gate(vault, { retry: 'Nochmal' });
+    await screen.findByRole('button', { name: 'Nochmal' });
+  });
+
+  it('a real crypto-less start (no crypto.subtle) shows the text through the gate', async () => {
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    const vault = createVault(CONFIG, memoryEnvironment());
+    gate(vault);
+    await screen.findByText(vault.texts.cryptoUnavailable);
+    expect(screen.queryByRole('button', { name: 'Start anew' })).toBeNull();
   });
 });
 
@@ -405,5 +507,88 @@ describe('lock settings', () => {
     expect(current!.getAttribute('aria-invalid')).toBe('true');
     expect(password!.getAttribute('aria-invalid')).toBeNull();
     expect(repeat!.getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('an explicit undefined in the texts override keeps the default (no crash)', async () => {
+    const vault = createVault(CONFIG, memoryEnvironment());
+    await vault.startVault();
+    await vault.setLock(PASSWORD, undefined, ROUNDS);
+    render(
+      <LockSettings
+        vault={vault}
+        texts={{ lockOnInfo: undefined } as unknown as Partial<VaultTexts>}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Change password' })).toBeTruthy();
+  });
+
+  it('a wrong current password still marks its field when the app overrides that text', async () => {
+    const vault = createVault(CONFIG, memoryEnvironment());
+    await vault.startVault();
+    await vault.setLock(PASSWORD, undefined, ROUNDS);
+    const { container } = render(
+      <LockSettings vault={vault} texts={{ wrongCurrentPassword: 'Aktuelles Passwort falsch.' }} />,
+    );
+    const [current, password, repeat] = Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[type=password]'),
+    );
+    fireEvent.change(current!, { target: { value: 'not it' } });
+    fireEvent.change(password!, { target: { value: 'another long one' } });
+    fireEvent.change(repeat!, { target: { value: 'another long one' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
+    await screen.findByRole('alert');
+    expect(current!.getAttribute('aria-invalid')).toBe('true');
+    expect(password!.getAttribute('aria-invalid')).toBeNull();
+  });
+});
+
+describe('gate: overridden texts and focus', () => {
+  it('setup: a refused user name marks the user field although the app overrides that text', async () => {
+    render(
+      <VaultGate
+        vault={createVault(USERS, memoryEnvironment())}
+        texts={{ invalidUser: 'Name ungültig.' }}
+      >
+        <p>x</p>
+      </VaultGate>,
+    );
+    await screen.findByText('Set up', { selector: 'h2' });
+    const user = screen.getByLabelText('User');
+    type('User', 'x'.repeat(65));
+    type('Password', 'long enough');
+    type('Repeat password', 'long enough');
+    fireEvent.click(screen.getByRole('button', { name: 'Set up' }));
+    await screen.findByRole('alert');
+    expect(user.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('"Start anew": while it runs, focus stays inside the question (Escape is ignored then)', async () => {
+    const env = await lockedEnv();
+    const vault = createVault(CONFIG, env);
+    vi.spyOn(vault, 'startAnew').mockReturnValue(new Promise(() => {}));
+    gate(vault);
+    await screen.findByText('Locked');
+    fireEvent.click(screen.getByRole('button', { name: 'Start anew' }));
+    const yes = screen.getByRole('button', { name: 'Yes, discard it' });
+    yes.focus();
+    fireEvent.click(yes);
+    const dialog = screen.getByRole('alertdialog');
+    expect((yes as HTMLButtonElement).disabled).toBe(true);
+    expect(document.activeElement).toBe(dialog);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).not.toBeNull();
+  });
+
+  it('a failing "Start anew" moves focus to the error card instead of losing it', async () => {
+    const env = await lockedEnv();
+    const vault = createVault(CONFIG, env);
+    vi.spyOn(vault, 'startAnew').mockRejectedValue(new Error('disk gone'));
+    gate(vault);
+    await screen.findByText('Locked');
+    fireEvent.click(screen.getByRole('button', { name: 'Start anew' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, discard it' }));
+    await screen.findByText('disk gone');
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.textContent).toContain('disk gone');
   });
 });

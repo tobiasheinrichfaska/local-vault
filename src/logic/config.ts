@@ -46,6 +46,8 @@ export function validateConfig(config: VaultConfig): void {
   if (config.blobChunkSize !== undefined && !checkChunkSize(config.blobChunkSize)) {
     throw new Error(`Invalid blobChunkSize: "${String(config.blobChunkSize)}"`);
   }
+  if (!Array.isArray(config.slots))
+    throw new Error('Invalid vault slots: an array of slot names is required');
   const seen = new Set<string>();
   for (const slot of config.slots) {
     if (!NAME.test(slot)) throw new Error(`Invalid slot name: "${slot}"`);

@@ -104,6 +104,14 @@ function keyedLock(): <T>(key: string, work: () => Promise<T>) => Promise<T> {
   };
 }
 
+/** IndexedDB is missing: the page cannot keep a vault at all (the vault reports it as `reason`). */
+export class StorageUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StorageUnavailableError';
+  }
+}
+
 const STORE = 'vault';
 const BLOBS = 'blobs';
 /** 1: the key bundle (store `vault`); 2: adds the store `blobs`. */
@@ -114,6 +122,42 @@ type BrowserMessages = Pick<
   'indexedDbUnavailable' | 'vaultUnreachable' | 'vaultNotStored' | 'vaultBlocked'
 >;
 
+// The in-page locks of a prefix are shared by every browser environment of that prefix in this page, so
+// two vault instances of one app exclude each other even where Web Locks are missing.
+const fallbacks = new Map<string, { rw: RwLock; names: ReturnType<typeof keyedLock> }>();
+function fallbackLocksOf(prefix: string) {
+  let found = fallbacks.get(prefix);
+  if (!found) {
+    found = { rw: new RwLock(), names: keyedLock() };
+    fallbacks.set(prefix, found);
+  }
+  return found;
+}
+
+/**
+ * A Web Lock around `work`; where there are none, or where the request is refused before `work` ran,
+ * the in-page `fallback`. An error of `work` itself is never swallowed and `work` never runs twice.
+ */
+async function requestLock<T>(
+  lockName: string,
+  mode: LockMode,
+  work: () => Promise<T>,
+  fallback: () => Promise<T>,
+): Promise<T> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+  if (!locks) return fallback();
+  let started = false;
+  try {
+    return (await locks.request(lockName, { mode }, () => {
+      started = true;
+      return work();
+    })) as T;
+  } catch (error) {
+    if (started) throw error;
+    return fallback();
+  }
+}
+
 /** The environment of a real page; the database is called `<prefix>-vault`. */
 export function browserEnvironment(
   prefix: string,
@@ -123,6 +167,8 @@ export function browserEnvironment(
 
   function openDb(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
+      if (typeof indexedDB === 'undefined')
+        return reject(new StorageUnavailableError(messages.indexedDbUnavailable));
       const request = indexedDB.open(dbName, DB_VERSION);
       let blocked = false;
       // another tab (or an older version of the app) still holds version 1 open: say so, don't wait for ever
@@ -142,7 +188,8 @@ export function browserEnvironment(
         request.result.onversionchange = () => request.result.close();
         resolve(request.result);
       };
-      request.onerror = () => reject(request.error ?? new Error(messages.indexedDbUnavailable));
+      request.onerror = () =>
+        reject(request.error ?? new StorageUnavailableError(messages.indexedDbUnavailable));
     });
   }
 
@@ -172,24 +219,17 @@ export function browserEnvironment(
     }
   }
 
-  const fallbackLock = new RwLock();
-  const fallbackNames = keyedLock();
+  const { rw: fallbackLock, names: fallbackNames } = fallbackLocksOf(prefix);
   const channelName = `${prefix}-vault`;
 
   return {
     blobLock<T>(mode: LockMode, work: () => Promise<T>): Promise<T> {
-      const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
-      if (!locks) return fallbackLock.run(mode, work);
-      return locks.request(`${prefix}-vault-blobs`, { mode }, work) as Promise<T>;
+      return requestLock(`${prefix}-vault-blobs`, mode, work, () => fallbackLock.run(mode, work));
     },
     nameLock<T>(name: string, work: () => Promise<T>): Promise<T> {
-      const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
-      if (!locks) return fallbackNames(name, work);
-      return locks.request(
-        `${prefix}-vault-blob:${name}`,
-        { mode: 'exclusive' },
-        work,
-      ) as Promise<T>;
+      return requestLock(`${prefix}-vault-blob:${name}`, 'exclusive', work, () =>
+        fallbackNames(name, work),
+      );
     },
     // BroadcastChannel where the browser has one; otherwise nothing is announced or heard
     signal: {
@@ -205,11 +245,15 @@ export function browserEnvironment(
       },
       subscribe(listener) {
         if (typeof BroadcastChannel === 'undefined') return () => undefined;
-        const channel = new BroadcastChannel(channelName);
-        channel.onmessage = (event: MessageEvent<unknown>) => {
-          if (typeof event.data === 'string') listener(event.data);
-        };
-        return () => channel.close();
+        try {
+          const channel = new BroadcastChannel(channelName);
+          channel.onmessage = (event: MessageEvent<unknown>) => {
+            if (typeof event.data === 'string') listener(event.data);
+          };
+          return () => channel.close();
+        } catch {
+          return () => undefined; // no channel: nothing is heard
+        }
       },
     },
     async deviceKey() {

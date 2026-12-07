@@ -1,12 +1,16 @@
 // Before the app: the vault opens. With the app lock on, the password first; after some minutes
 // in the background the page locks again — by reloading, so nothing opened stays in memory.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import type { VaultTexts } from '../logic/texts.ts';
+import { mergeTexts, type VaultTexts } from '../logic/texts.ts';
 import { checkPassword, shouldRelock } from '../logic/vault.ts';
 import type { StartResult, Vault } from '../io/vault.ts';
 import { Card, ErrorLine, PasswordField, TextField, errorText, ui } from './parts.tsx';
 
 export interface VaultGateProps {
+  /**
+   * Create it once at module level (or keep it with `useMemo`/`useRef`), never in the render: a new
+   * instance on every render would start the vault again and again.
+   */
   readonly vault: Vault;
   /** Replaces texts of the vault's own (any language); the vault's texts are the default. */
   readonly texts?: Partial<VaultTexts>;
@@ -34,6 +38,7 @@ function StartAnew({
   const questionId = useId();
   const startRef = useRef<HTMLButtonElement>(null);
   const noRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const wasAsking = useRef(false);
   // Focus follows the step: to the safe answer ("No") when the question appears, back to the start
   // button when it is withdrawn (not on the first render).
@@ -42,6 +47,10 @@ function StartAnew({
     else if (wasAsking.current) startRef.current?.focus();
     wasAsking.current = asking;
   }, [asking]);
+  // While it runs, "Yes" and "No" are disabled: keep the focus (and Escape handling) in the question.
+  useEffect(() => {
+    if (busy) dialogRef.current?.focus();
+  }, [busy]);
   if (!asking)
     return (
       <button ref={startRef} type="button" style={ui.button} onClick={() => setAsking(true)}>
@@ -50,6 +59,8 @@ function StartAnew({
     );
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="alertdialog"
       aria-label={texts.startAnewButton}
       aria-describedby={questionId}
@@ -184,7 +195,9 @@ function UserSetup({
           setProblem(undefined);
           const fail = (text: string) => {
             // only a refused user name belongs to the user field; other failures belong to no field
-            setProblemField(text === texts.invalidUser ? 'user' : undefined);
+            setProblemField(
+              text === texts.invalidUser || text === vault.texts.invalidUser ? 'user' : undefined,
+            );
             setProblem(text);
           };
           vault
@@ -298,22 +311,38 @@ function UserLogin({
   );
 }
 
+/** The error card takes the focus when it appears (the view it replaces held it), so it is not lost. */
+function ErrorView({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <div ref={ref} tabIndex={-1} style={{ outline: 'none' }}>
+      {children}
+    </div>
+  );
+}
+
+/** Opens the vault before the app (children) is shown: the lock / login / setup page, the re-lock in the background. */
 export function VaultGate({ vault, texts: override, children }: VaultGateProps) {
-  const texts = override ? { ...vault.texts, ...override } : vault.texts;
+  const texts = override ? mergeTexts(vault.texts, override) : vault.texts;
   const [start, setStart] = useState<StartResult | undefined>();
   const [errors, setErrors] = useState<readonly string[]>([]);
 
+  // (`attempt` counts the "Try again" presses: each one starts the vault anew)
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let gone = false;
     vault
       .startVault()
       .then((s) => !gone && setStart(s))
       .catch((error: unknown) => !gone && setStart({ kind: 'error', error: errorText(error) }));
-    const off = vault.onError((e) => setErrors((old) => [...old.slice(-2), e]));
     return () => {
       gone = true;
-      off();
     };
+  }, [vault, attempt]);
+  useEffect(() => {
+    const off = vault.onError((e) => setErrors((old) => [...old.slice(-2), e]));
+    return off;
   }, [vault]);
 
   // With the lock on: back after some minutes in the background → locked again.
@@ -354,17 +383,44 @@ export function VaultGate({ vault, texts: override, children }: VaultGateProps) 
     );
   }
   if (start.kind === 'error') {
+    // By the structured `reason`, never by comparing texts (an app's text can be anything, even empty).
+    // Without encryption or IndexedDB nothing was read and nothing is wrong with the data: giving it
+    // up would not help, so neither the hint nor the "Start anew" card is offered. A transient failure
+    // (closed, started anew or keys changed meanwhile) is answered by trying again, not by discarding data.
+    const reason = start.reason;
+    const environmentProblem =
+      reason === 'cryptoUnavailable' ||
+      reason === 'storageUnavailable' ||
+      reason === 'configuration';
     return frame(
-      <Card title={texts.errorTitle}>
-        <ErrorLine>{start.error}</ErrorLine>
-        <p style={ui.small}>{texts.errorHint}</p>
-        <StartAnew
-          vault={vault}
-          texts={texts}
-          question={texts.startAnewConfirmError}
-          onError={(error) => setStart({ kind: 'error', error })}
-        />
-      </Card>,
+      <ErrorView>
+        <Card title={texts.errorTitle}>
+          <ErrorLine>{start.error}</ErrorLine>
+          {reason === 'transient' && (
+            <button
+              type="button"
+              style={ui.button}
+              onClick={() => {
+                setStart(undefined);
+                setAttempt((n) => n + 1);
+              }}
+            >
+              {texts.retry}
+            </button>
+          )}
+          {!environmentProblem && reason !== 'transient' && (
+            <>
+              <p style={ui.small}>{texts.errorHint}</p>
+              <StartAnew
+                vault={vault}
+                texts={texts}
+                question={texts.startAnewConfirmError}
+                onError={(error) => setStart({ kind: 'error', error })}
+              />
+            </>
+          )}
+        </Card>
+      </ErrorView>,
     );
   }
   return (

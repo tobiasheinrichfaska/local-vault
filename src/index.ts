@@ -1,11 +1,18 @@
 // Public entry of local-vault: the vault, its environments, the React gate and the pure logic.
 
 // The vault
-export { createVault, type ExternalChange, type StartResult, type Vault } from './io/vault.ts';
+export {
+  createVault,
+  type ExternalChange,
+  type StartErrorReason,
+  type StartResult,
+  type Vault,
+} from './io/vault.ts';
 export {
   browserEnvironment,
   guardEnvironment,
   memoryEnvironment,
+  StorageUnavailableError,
   type BundleUpdate,
   type StoredBlob,
   type VaultEnvironment,
@@ -34,7 +41,8 @@ export {
 } from './logic/config.ts';
 export { DEFAULT_TEXTS, resolveTexts, type VaultTexts } from './logic/texts.ts';
 
-export { DEFAULT_BLOB_CHUNK, MAX_BLOB_CHUNK, checkChunkSize } from './logic/blobs.ts';
+export { CHUNK_MARK, DEFAULT_BLOB_CHUNK, MAX_BLOB_CHUNK, checkChunkSize } from './logic/blobs.ts';
+export type { LockMode } from './logic/lock.ts';
 
 // Logic: crypto pieces (the prefix is the app's)
 export {
@@ -50,6 +58,7 @@ export {
   createDataKey,
   createDeviceKey,
   createUserEntry,
+  isNewUserName,
   isSealed,
   isUserName,
   open,

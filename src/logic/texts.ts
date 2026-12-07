@@ -20,6 +20,7 @@ export interface VaultTexts {
   errorTitle: string;
   errorHint: string;
   startAnewConfirmError: string;
+  retry: string;
   dismissErrors: string;
 
   // Users mode (key ring): the gate
@@ -51,15 +52,20 @@ export interface VaultTexts {
   notOpen: string;
   slotUnreadable: string;
   notSavedUnreadable: string;
+  slotNotWellFormed: string;
   notSaved: (reason: string) => string;
   dataUnreadable: string;
   keyDamaged: string;
   keyMismatch: string;
+  modeMismatch: string;
+  newerVersion: string;
   storageUnreachable: (reason: string) => string;
   wrongCurrentPassword: string;
   passwordTooShort: (min: number) => string;
   passwordsDiffer: string;
+  passwordNotWellFormed: string;
   indexedDbUnavailable: string;
+  cryptoUnavailable: string;
   vaultUnreachable: string;
   vaultNotStored: string;
   vaultBlocked: string;
@@ -77,6 +83,7 @@ export interface VaultTexts {
   entryUnreadable: string;
 }
 
+/** The English default of every text; an app passes only the ones it changes. */
 export const DEFAULT_TEXTS: VaultTexts = {
   title: '',
 
@@ -98,6 +105,7 @@ export const DEFAULT_TEXTS: VaultTexts = {
     'The data stays as it is. Only once it is given up: "Start anew" discards it and sets the ' +
     'device up again.',
   startAnewConfirmError: 'Discard the data on this device for good and set it up again?',
+  retry: 'Try again',
   dismissErrors: 'Read',
 
   userLabel: 'User',
@@ -130,18 +138,24 @@ export const DEFAULT_TEXTS: VaultTexts = {
   notOpen: 'The data is not open yet.',
   slotUnreadable: 'The stored data could not be opened.',
   notSavedUnreadable: 'Not saved: the existing data could not be opened.',
+  slotNotWellFormed: 'Not saved: the text contains a lone surrogate (not well-formed Unicode).',
   notSaved: (reason) => `Not saved: ${reason}`,
   dataUnreadable:
     'The stored data cannot be opened with the key of this device (key missing or data damaged). ' +
     'Nothing was overwritten.',
   keyDamaged: 'The key of the data is damaged.',
   keyMismatch: 'The key of the data does not match this device.',
+  modeMismatch: 'The data was saved in the other mode (device / users).',
+  newerVersion: 'The data was saved by a newer version of this package.',
   storageUnreachable: (reason) => `Storage not reachable: ${reason}`,
   wrongCurrentPassword: 'The current password is wrong.',
   passwordTooShort: (min) =>
     `At least ${min} characters - a longer password protects better than a short PIN.`,
   passwordsDiffer: 'The two entries differ.',
+  passwordNotWellFormed:
+    'The password contains a character that cannot be stored (a lone surrogate).',
   indexedDbUnavailable: 'IndexedDB is not available',
+  cryptoUnavailable: 'Encryption is not available (a secure https page is needed)',
   vaultUnreachable: 'Vault not reachable',
   vaultNotStored: 'Vault: not stored',
   vaultBlocked:
@@ -152,7 +166,8 @@ export const DEFAULT_TEXTS: VaultTexts = {
   notUsersMode: 'This vault has no users (it is not in users mode).',
   notDeviceMode: 'This vault is in users mode: there is no device lock to change.',
   alreadySetUp: 'The key ring is already set up.',
-  invalidUser: 'The user name is not valid (1 to 64 characters, no control characters).',
+  invalidUser:
+    'The user name is not valid (1 to 64 characters, no control characters, no leading or trailing spaces).',
   userExists: 'There is a user with this name already.',
   unknownUser: 'There is no such user.',
   cannotRemoveSelf: 'You cannot remove yourself.',
@@ -160,6 +175,16 @@ export const DEFAULT_TEXTS: VaultTexts = {
   entryUnreadable: 'The key entry cannot be read.',
 };
 
+/** `base` with the entries of `override` on top; an entry whose value is `undefined` keeps the base text. */
+export function mergeTexts(base: VaultTexts, override?: Partial<VaultTexts>): VaultTexts {
+  const merged: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(override ?? {})) {
+    if (value !== undefined) merged[key] = value;
+  }
+  return merged as unknown as VaultTexts;
+}
+
+/** The default texts with the given ones laid over them. */
 export function resolveTexts(texts?: Partial<VaultTexts>): VaultTexts {
-  return { ...DEFAULT_TEXTS, ...texts };
+  return mergeTexts(DEFAULT_TEXTS, texts);
 }
