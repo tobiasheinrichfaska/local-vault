@@ -129,6 +129,6 @@ The German strings of the original now belong to the app (its `VAULT_TEXTS`). Fi
   is the lowest PBKDF2 round count written or read; `createUserEntry` and `bundleWithLock` take it as
   last argument (`minRounds`), `parseBundle`, `parseUsersBundle` and `userEntryFromText` too. User names
   are stored NFC-normalised (a new name with a lone surrogate is refused by `isNewUserName`); `sameUser` compares two typed names. `vault.listBytesInfo(startsWith?)` gives
-  `{ name, size }`, a failed `putBytes` keeps the browser's error as `error.cause`, `isQuotaError`,
+  `{ name, size }` (size 0 for a blob that cannot be opened, also a damaged one-piece blob; one-piece blobs are decrypted once per listing), a failed `putBytes` keeps the browser's error as `error.cause`, `isQuotaError`,
   `storageEstimate` and `requestPersistence` live in `io/storage.ts`, with the types `StorageEstimate`
   (`{ usage?, quota? }`) and `StorageNavigator` (the part of `navigator` they use, replaceable in tests).

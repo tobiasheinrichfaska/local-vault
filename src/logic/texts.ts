@@ -175,11 +175,27 @@ export const DEFAULT_TEXTS: VaultTexts = {
   entryUnreadable: 'The key entry cannot be read.',
 };
 
-/** `base` with the entries of `override` on top; an entry whose value is `undefined` keeps the base text. */
+/**
+ * `base` with the entries of `override` on top. An entry whose value is `undefined` keeps the base text,
+ * and so does an empty one (`''`, or a function that answers `''`): the vault answers a refusal with its
+ * text, and an empty text would read as "no problem" (`if (problem)`). Only `title` may be empty (no heading).
+ */
 export function mergeTexts(base: VaultTexts, override?: Partial<VaultTexts>): VaultTexts {
   const merged: Record<string, unknown> = { ...base };
   for (const [key, value] of Object.entries(override ?? {})) {
-    if (value !== undefined) merged[key] = value;
+    if (value === undefined) continue;
+    if (typeof value === 'string') {
+      if (value !== '' || key === 'title') merged[key] = value;
+    } else if (typeof value === 'function') {
+      const fallback = (base as unknown as Record<string, (...a: unknown[]) => string>)[key];
+      merged[key] =
+        typeof fallback === 'function'
+          ? (...args: unknown[]) => {
+              const text = (value as (...a: unknown[]) => unknown)(...args);
+              return text === '' ? fallback(...args) : text;
+            }
+          : value;
+    } else merged[key] = value;
   }
   return merged as unknown as VaultTexts;
 }

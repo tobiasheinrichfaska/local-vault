@@ -112,7 +112,7 @@ to their name, each call going to the storage:
 await vault.putBytes('file:ab12', bytes); // resolves when stored, rejects with the reason
 const back = await vault.getBytes('file:ab12'); // Uint8Array | undefined; throws if it cannot be opened
 await vault.listBytes('file:'); // sorted names, optionally those starting so
-await vault.listBytesInfo('file:'); // [{ name, size }] — size in plain bytes
+await vault.listBytesInfo('file:'); // [{ name, size }] — size in plain bytes; 0 for a blob that cannot be opened (also a damaged one-piece blob); one-piece blobs are decrypted once per listing
 await vault.removeBytes('file:ab12');
 for await (const block of vault.getBytesChunks('file:ab12')) write(block); // block by block, not whole in memory
 ```
