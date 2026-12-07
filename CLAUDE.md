@@ -1,7 +1,7 @@
 # CLAUDE.md — local-vault
 
 > Workspace-wide conventions (language, git, build, architecture, testing, collaboration):
-> [`c:\skripte\private\general stuff\CLAUDE.md`](../../private/general%20stuff/CLAUDE.md)
+> kept by the maintainer outside this repository
 
 ---
 
@@ -25,7 +25,7 @@ data and no app words. Public entry: `src/index.ts`.
 
 ## Key rules
 
-- **Public repo (AGPLv3 + commercial)**: no app data, no real names, no private project names, in
+- **Public repo (AGPLv3 + commercial)**: no app data, no real names of app users or customers, no private project names (the maintainer's name and contact as licensor in README/LICENSE files are intended), in
   files and in git history.
 - **Nothing is published to npm or tagged without Tobias' OK.**
 - Apps take it by Git commit hash until Tobias sets a new, usable tag, then by tag (`v0.1.0` is the initial commit, not usable); a change here is a change in several apps, so semantic
