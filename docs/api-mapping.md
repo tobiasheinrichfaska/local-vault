@@ -2,7 +2,7 @@
 
 Source of the old names: the vault of the web app it was extracted from (`src/logic/vault.ts`,
 `src/logic/base64url.ts`, `src/io/vault.ts`, `src/ui/VaultGate.tsx`). New names: `local-vault`,
-public entry `src/index.ts`. Behaviour is the same except for the deliberate changes listed in `CLAUDE.md` under "Behaviour changes of the first audit waves" and "Behaviour changes of the audit waves 2026-12-02 … 23" (the complete lists: for example `setLock` refuses passwords under 6 characters, "start anew" asks on the page instead of `window.confirm`, `getBytes`/`getBytesChunks` fail once the vault is closed, `putBytes` requires a `Uint8Array`, storage errors of `unlock`/`loginUser`/`joinWithEntry` come as a `StartResult`); the structural changes are:
+public entry `src/index.ts`. Behaviour is the same except for the deliberate changes listed in `CLAUDE.md` under "Behaviour changes of the first audit waves" and "Behaviour changes of the audit waves 2026-12-02 … 36" (the complete lists: for example `setLock` refuses passwords under 6 characters, "start anew" asks on the page instead of `window.confirm`, `getBytes`/`getBytesChunks` fail once the vault is closed, `putBytes` requires a `Uint8Array`, storage errors of `unlock`/`loginUser`/`joinWithEntry` come as a `StartResult`); the structural changes are:
 
 - **Instance instead of module state.** `createVault(config, env?)` returns an object; two vaults
   (or two tests) share nothing.
@@ -107,6 +107,8 @@ The German strings of the original now belong to the app (its `VAULT_TEXTS`). Fi
 (gate) and `notUsersMode`, `notDeviceMode`, `alreadySetUp`, `invalidUser`, `userExists`, `unknownUser`,
 `cannotRemoveSelf`, `lastUser`, `entryUnreadable` (returned messages).
 
+An **empty** text (`''`, or a text function that answers `''`) is ignored and the English default stays (wave 29; only `title` may be `''`, meaning no heading): the vault answers a refusal with its text and an empty text would read as "no problem". An app that hid a hint with an empty text (`forgottenHint: ''`, `lockOffInfo: ''`) gets the default now; hide it by not rendering the card.
+
 ## Additions after the extraction (no old name)
 
 - **Blobs:** `vault.putBytes/getBytes/removeBytes/listBytes/listBytesInfo` (`io/vault.ts`), `isBlobName`
@@ -129,6 +131,6 @@ The German strings of the original now belong to the app (its `VAULT_TEXTS`). Fi
   is the lowest PBKDF2 round count written or read; `createUserEntry` and `bundleWithLock` take it as
   last argument (`minRounds`), `parseBundle`, `parseUsersBundle` and `userEntryFromText` too. User names
   are stored NFC-normalised (a new name with a lone surrogate is refused by `isNewUserName`); `sameUser` compares two typed names. `vault.listBytesInfo(startsWith?)` gives
-  `{ name, size }`, a failed `putBytes` keeps the browser's error as `error.cause`, `isQuotaError`,
+  `{ name, size }` (size 0 for a blob that cannot be opened, also a damaged one-piece blob; one-piece blobs are decrypted once per listing), a failed `putBytes` keeps the browser's error as `error.cause`, `isQuotaError`,
   `storageEstimate` and `requestPersistence` live in `io/storage.ts`, with the types `StorageEstimate`
   (`{ usage?, quota? }`) and `StorageNavigator` (the part of `navigator` they use, replaceable in tests).

@@ -112,7 +112,7 @@ to their name, each call going to the storage:
 await vault.putBytes('file:ab12', bytes); // resolves when stored, rejects with the reason
 const back = await vault.getBytes('file:ab12'); // Uint8Array | undefined; throws if it cannot be opened
 await vault.listBytes('file:'); // sorted names, optionally those starting so
-await vault.listBytesInfo('file:'); // [{ name, size }] — size in plain bytes
+await vault.listBytesInfo('file:'); // [{ name, size }] — size in plain bytes; 0 for a blob that cannot be opened (also a damaged one-piece blob); one-piece blobs are decrypted once per listing
 await vault.removeBytes('file:ab12');
 for await (const block of vault.getBytesChunks('file:ab12')) write(block); // block by block, not whole in memory
 ```
@@ -204,7 +204,7 @@ nor hears. A custom `VaultEnvironment` may offer `blobLock`, `nameLock` and `sig
 
 Texts in another language: `createVault({ prefix, slots, texts: { opening: '…', ... } })` or the
 `texts` prop of the components; every field of `VaultTexts` has an English default
-(`DEFAULT_TEXTS`). For tests use `createVault(config, memoryEnvironment())`.
+(`DEFAULT_TEXTS`); an empty text (`''`, or a text function that answers `''`) is ignored and keeps the English default (only `title` may be `''`: no heading), so a hint cannot be hidden by an empty text. For tests use `createVault(config, memoryEnvironment())`.
 
 Rules the vault keeps: a plain value in a slot is never read; an unreadable slot is never
 overwritten; reading or writing while closed throws; turning the lock on/off or a new password

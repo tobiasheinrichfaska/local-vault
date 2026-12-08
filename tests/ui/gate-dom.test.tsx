@@ -298,6 +298,8 @@ describe('gate: errors of the open vault', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Read' }));
     expect(screen.queryByText(/quota exceeded/)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button', { name: vault.texts.dismissErrors })).toBeNull();
   });
 });
 
@@ -590,5 +592,128 @@ describe('gate: overridden texts and focus', () => {
     await screen.findByText('disk gone');
     expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement?.textContent).toContain('disk gone');
+  });
+});
+
+// Audit wave 28 (mutation audit)
+describe('wave 28: fields and buttons', () => {
+  it('lock settings: differing repeat marks only the repeat field', async () => {
+    const vault = createVault(CONFIG, memoryEnvironment());
+    await vault.startVault();
+    const { container } = render(<LockSettings vault={vault} />);
+    const [password, repeat] = Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[type=password]'),
+    );
+    expect(password!.getAttribute('aria-invalid')).toBeNull();
+    expect(repeat!.getAttribute('aria-invalid')).toBeNull();
+    fireEvent.change(password!, { target: { value: 'a long password' } });
+    fireEvent.change(repeat!, { target: { value: 'another long one' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Turn lock on' }));
+    const alert = await screen.findByRole('alert');
+    expect(repeat!.getAttribute('aria-invalid')).toBe('true');
+    expect(repeat!.getAttribute('aria-describedby')).toBe(alert.id);
+    expect(password!.getAttribute('aria-invalid')).toBeNull();
+    expect(vault.isLockOn()).toBe(false);
+  });
+
+  it('gate: the unlock button is off while the password field is empty, on with text, off again when emptied', async () => {
+    const env = await lockedEnv();
+    gate(createVault(CONFIG, env));
+    await screen.findByText('Locked');
+    const button = screen.getByRole('button', { name: 'Unlock' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    type('Password', 'x');
+    expect(button.disabled).toBe(false);
+    type('Password', '');
+    expect(button.disabled).toBe(true);
+  });
+
+  it('gate (users): the login button needs a user and a passphrase', async () => {
+    const env = memoryEnvironment();
+    const first = createVault(USERS, env);
+    await first.startVault();
+    await first.setupFirstUser('anna', PASSWORD, ROUNDS);
+    await first.addUser('bob', PASSWORD, { user: 'anna', passphrase: PASSWORD }, ROUNDS);
+    await first.close();
+    gate(createVault(USERS, env));
+    await screen.findByText('Locked');
+    const button = screen.getByRole('button', { name: 'Log in' }) as HTMLButtonElement;
+    expect((screen.getByLabelText('User') as HTMLInputElement).value).toBe(''); // two users: none pre-filled
+    expect(button.disabled).toBe(true);
+    type('Password', 'x');
+    expect(button.disabled).toBe(true); // no user
+    type('User', 'bob');
+    expect(button.disabled).toBe(false);
+    type('Password', '');
+    expect(button.disabled).toBe(true);
+  });
+
+  it('gate (users): three known users start empty; after one is removed down to one, that one is filled in', async () => {
+    const env = memoryEnvironment();
+    const first = createVault(USERS, env);
+    await first.startVault();
+    await first.setupFirstUser('anna', PASSWORD, ROUNDS);
+    await first.addUser('bob', PASSWORD, { user: 'anna', passphrase: PASSWORD }, ROUNDS);
+    await first.addUser('cleo', PASSWORD, { user: 'anna', passphrase: PASSWORD }, ROUNDS);
+    await first.close();
+    gate(createVault(USERS, env));
+    await screen.findByText('Locked');
+    expect((screen.getByLabelText('User') as HTMLInputElement).value).toBe('');
+    cleanup();
+
+    const second = createVault(USERS, env);
+    await second.startVault();
+    await second.loginUser('anna', PASSWORD);
+    expect(await second.removeUser('bob')).toBeUndefined();
+    expect(await second.removeUser('cleo')).toBeUndefined();
+    await second.close();
+    gate(createVault(USERS, env));
+    await screen.findByText('Locked');
+    expect((screen.getByLabelText('User') as HTMLInputElement).value).toBe('anna');
+  });
+
+  it('gate (users): one known user is filled in, the setup button needs a user and a passphrase', async () => {
+    const env = memoryEnvironment();
+    const first = createVault(USERS, env);
+    await first.startVault();
+    await first.setupFirstUser('anna', PASSWORD, ROUNDS);
+    await first.close();
+    gate(createVault(USERS, env));
+    await screen.findByText('Locked');
+    expect((screen.getByLabelText('User') as HTMLInputElement).value).toBe('anna');
+    cleanup();
+
+    gate(createVault(USERS, memoryEnvironment()));
+    await screen.findByText('Set up', { selector: 'h2' });
+    const button = screen.getByRole('button', { name: 'Set up' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    type('User', 'anna');
+    expect(button.disabled).toBe(true); // no passphrase
+    type('Password', 'x');
+    expect(button.disabled).toBe(false);
+    type('User', '');
+    expect(button.disabled).toBe(true); // no user
+  });
+
+  it('lock settings: "Turn lock off" needs the current password; a short password leaves the repeat field alone', async () => {
+    const vault = createVault(CONFIG, memoryEnvironment());
+    await vault.startVault();
+    await vault.setLock(PASSWORD, undefined, ROUNDS);
+    const { container } = render(<LockSettings vault={vault} />);
+    const [current, password, repeat] = Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[type=password]'),
+    );
+    const off = screen.getByRole('button', { name: 'Turn lock off' }) as HTMLButtonElement;
+    expect(off.disabled).toBe(true);
+    fireEvent.change(current!, { target: { value: 'x' } });
+    expect(off.disabled).toBe(false);
+    fireEvent.change(current!, { target: { value: PASSWORD } });
+    fireEvent.change(password!, { target: { value: 'abc' } });
+    fireEvent.change(repeat!, { target: { value: 'abc' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
+    await screen.findByRole('alert');
+    expect(password!.getAttribute('aria-invalid')).toBe('true');
+    expect(repeat!.getAttribute('aria-invalid')).toBeNull();
+    expect(current!.getAttribute('aria-invalid')).toBeNull();
   });
 });
