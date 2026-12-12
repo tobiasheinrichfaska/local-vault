@@ -48,6 +48,7 @@ data and no app words. Public entry: `src/index.ts`.
 | `README.md` | Short description, install, usage, license section |
 | `FEATURES_REQUIRED.md` | Critical user paths |
 | `docs/AUFTRAG_2026-11-27.md` | The audit brief of 2026-11-27 (German, from Tobias) |
+| `docs/HANDOVER.md` | Handover: state, how to verify, open decisions, how to continue the audit |
 | `docs/api-mapping.md` | Every exported name: old name → new name → file (for migrating apps) |
 | `manual_tests/` | Human-tester instructions (README only so far) |
 | `src/index.ts` | Public entry: `createVault`, environments, components, config, texts, crypto pieces |
