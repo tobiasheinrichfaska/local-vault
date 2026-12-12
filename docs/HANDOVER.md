@@ -14,14 +14,14 @@ app from a Git tag yet.
 
 ## State in one table
 
-| Item               | State                                                                                                                                                                     |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tests              | 695 in 55 files, all green; typecheck, `format:check`, `build` and the declaration check of `.github/workflows/tests.yml` pass on `main`                                  |
-| Audit              | 36 waves; the last two complete rounds (I2, J2) found nothing (Stryker over all of `src/`, diff review, docs against code)                                                |
-| Open code defects  | none known                                                                                                                                                                |
-| Code since wave 29 | only tests and docs changed (waves 30–36); the last `src/` change is wave 29 (empty app text keeps the default)                                                           |
-| Tag                | `v0.1.0` points to the first commit `42066f7`, not to this state, and is not usable. A new tag/release is Tobias' decision; nothing is tagged or published without his OK |
-| Device tests       | not done: `manual_tests/README.md` (T1–T15) must be run on real devices (iOS Safari, home-screen app, phone PBKDF2 time, real reload)                                     |
+| Item               | State                                                                                                                                                                                                                                                                                               |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tests              | 695 in 55 files, all green; typecheck, `format:check`, `build` and the declaration check of `.github/workflows/tests.yml` pass on `main`                                                                                                                                                            |
+| Audit              | 36 waves; the last two complete rounds (I2, J2) found nothing (Stryker over all of `src/`, diff review, docs against code)                                                                                                                                                                          |
+| Open code defects  | none known                                                                                                                                                                                                                                                                                          |
+| Code since wave 29 | only tests and docs changed (waves 30–36); the last `src/` change is wave 29 (empty app text keeps the default)                                                                                                                                                                                     |
+| Tag                | `package.json` says 0.2.0 (PR #10, merged as `d17ba87`); `CLAUDE.md` and `README.md` name `v0.2.0` as the usable tag. **The tag `v0.2.0` is not on `origin` yet** (only `v0.1.0`, the first commit `42066f7`, not usable): it has to be set on the merge commit of PR #10 or later, with Tobias' OK |
+| Device tests       | not done: `manual_tests/README.md` (T1–T15) must be run on real devices (iOS Safari, home-screen app, phone PBKDF2 time, real reload)                                                                                                                                                               |
 
 ## Verify in two minutes
 
@@ -45,8 +45,7 @@ npm run build
 
 ## Decisions waiting for the maintainer
 
-1. **Tag / release.** Version number, what to do with the old `v0.1.0`. Until then apps install by
-   commit hash. (An open pull request may already prepare `0.2.0`; check the open pull requests first.)
+1. **Push the tag `v0.2.0`.** The version and the docs already say 0.2.0 and apps are told to install by tag, so until the tag exists on `origin` that is not true. Set it on the merge commit of PR #10 (`d17ba87`) or on a later `main` commit; the old `v0.1.0` stays as it is. Nothing is tagged without Tobias' OK.
 2. **Device tests** (`manual_tests/`) before the first app takes the package.
 3. **Merged branches on `origin`** (`claude/benutzer-schluesselbund`, `claude/blob-chunking`,
    `claude/close-sweep`, `claude/indexeddb-blobs`, `claude/review-fixes`) hold nothing that `main`
