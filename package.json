@@ -1,6 +1,6 @@
 {
   "name": "local-vault",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Encrypted local storage for web apps: device key, optional password lock, React gate; no app data inside",
   "type": "module",
   "license": "AGPL-3.0-only",
