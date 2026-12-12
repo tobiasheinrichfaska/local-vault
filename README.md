@@ -7,7 +7,7 @@ vault before the app shows anything and, with the app lock on (or in users mode)
 package holds no app data and no app texts: the app passes a name prefix, its slots and, if it
 wants another language, its texts.
 
-**Status:** early (0.1.0), not published to npm. Web only (IndexedDB, localStorage, Web Crypto).
+**Status:** early (0.2.0), not published to npm. Web only (IndexedDB, localStorage, Web Crypto).
 
 ## Install and test
 
@@ -19,11 +19,9 @@ npm run typecheck
 
 ## Use in an app
 
-The package is **not on npm** (`"private": true`). The Git tag `v0.1.0` exists, but it points to the very first
-commit (`42066f7`, "Initial commit"), the state before all work since, and is **not** the current state: do not
-use it. A new tag or release (version number, what to do with the old tag) is Tobias' decision and has not
-been made. Until Tobias sets a new tag, install by commit hash; once a usable tag exists, by tag, and each app
-switches to a new tag on its own:
+The package is **not on npm** (`"private": true`). The usable tag is `v0.2.0` (audit waves 1-36). The older tag `v0.1.0` points to the very first
+commit (`42066f7`, "Initial commit"), the state before all work, and is **not** usable: do not use it. Install
+by tag; each app switches to a new tag on its own:
 
 ```bash
 # until a new tag exists: a commit
